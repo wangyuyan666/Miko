@@ -16,6 +16,7 @@ import (
 	"github.com/wangyuyan666/Miko/internal/manager"
 	"github.com/wangyuyan666/Miko/internal/server"
 	"github.com/wangyuyan666/Miko/internal/service"
+	"github.com/wangyuyan666/Miko/internal/sysproxy"
 )
 
 var Version = "0.1.0"
@@ -858,6 +859,11 @@ func cmdUninstall(mgr *manager.Manager, args []string) error {
 		return err
 	}
 	if !*keepService {
+		if sp := sysproxy.GetStatus(); sp.Supported && sp.Enabled {
+			if _, err := sysproxy.Disable(); err == nil {
+				fmt.Printf("Disabled macOS system proxy (%s).\n", sp.Service)
+			}
+		}
 		if st := service.GetStatus(cfg); st.Installed {
 			if err := service.Uninstall(cfg); err != nil {
 				fmt.Printf("[warn] failed to uninstall Mihomo service: %v\n", err)

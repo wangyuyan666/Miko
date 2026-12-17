@@ -60,6 +60,9 @@ func (c *Client) Validate(ctx context.Context, binary, workDir, configPath strin
 	cmd := exec.CommandContext(ctx, binary, args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		if strings.Contains(err.Error(), "executable file not found") || strings.Contains(err.Error(), "no such file or directory") {
+			return fmt.Errorf("mihomo binary %q not found (run `miko start` or `miko core install` first)", binary)
+		}
 		msg := strings.TrimSpace(string(output))
 		if msg == "" {
 			return fmt.Errorf("mihomo validation failed: %w", err)

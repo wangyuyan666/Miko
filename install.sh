@@ -162,12 +162,8 @@ main() {
   "$INSTALL_DIR/$BINARY" init
 
   if [[ -n "$CONFIG_SRC" ]]; then
-    echo "Configuring profile '${PROFILE_NAME}' from: ${CONFIG_SRC}"
-    if "$INSTALL_DIR/$BINARY" add "$PROFILE_NAME" "$CONFIG_SRC" --use 2>/dev/null; then
-      :
-    else
-      "$INSTALL_DIR/$BINARY" replace "$PROFILE_NAME" "$CONFIG_SRC" --use
-    fi
+    echo "Running one-step setup with config: ${CONFIG_SRC}"
+    "$INSTALL_DIR/$BINARY" start --name "$PROFILE_NAME" --config "$CONFIG_SRC"
   fi
 
   echo ""

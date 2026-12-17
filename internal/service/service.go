@@ -177,10 +177,15 @@ func InstallWebUI(ctx context.Context, workDir, proxyURL string) (string, error)
 		}
 	}
 
+	if err := os.Chmod(tmpDir, 0o755); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(uiDir), 0o755); err != nil {
 		return "", err
 	}
-	_ = os.RemoveAll(uiDir)
+	if fileExists(uiDir) {
+		_ = RemoveDirWithSudoFallback(uiDir)
+	}
 	if err := os.Rename(tmpDir, uiDir); err != nil {
 		// Cross-device rename fallback
 		if err := copyDir(tmpDir, uiDir); err != nil {
