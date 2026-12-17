@@ -19,7 +19,7 @@ import (
 	"github.com/wangyuyan666/Miko/internal/sysproxy"
 )
 
-var Version = "0.1.0"
+var Version = "1.0.0"
 
 // Run executes the miko CLI with os.Args[1:].
 func Run(args []string) error {

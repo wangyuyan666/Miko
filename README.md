@@ -2,7 +2,7 @@
 
 **miko** is a lightweight configuration manager for **Mihomo bare core + WebUI** setups — shipped as a single Go binary with an embedded Web UI and zero runtime dependencies.
 
-It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` / `systemd`, while **miko** handles **local & remote profile management, local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime operations (switching nodes, latency tests, connections) remain in Zashboard / MetaCubeXD.
+It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` / `systemd`, while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / macOS System Proxy / live state sync), local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
 
 ---
 
@@ -12,7 +12,7 @@ It stays decoupled from the Mihomo process: Mihomo runs independently via `launc
 curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash
 ```
 
-You can also pass a remote URL or local YAML file during installation to activate it immediately:
+You can also pass a remote URL or local YAML file during installation to run one-step setup and start Mihomo immediately:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash -s -- --config https://example.com/config.yaml
@@ -77,16 +77,30 @@ miko rollback                     # Roll back to the latest backup
 miko status                       # Show miko & Mihomo status
 ```
 
-## Local Override (`override.yaml`)
+## Local Override (`override.yaml`) & Quick Toggles
 
-Remote configs usually only define proxies and rules. Put machine-specific fields (`external-controller`, `secret`, `external-ui`, `tun`, etc.) in `override.yaml`, and `miko` will deep-merge them before every validation and apply:
+Remote configs usually only define proxies and rules. **Miko** automatically fills missing `external-controller` and `external-ui` defaults on apply (without overwriting values you set), and lets you toggle **TUN (`mips` / `mixed` / `system` / `gvisor`), macOS System Proxy, Allow LAN, IPv6, Proxy Mode, and Mixed Port** directly from the CLI or the Liquid Glass Web UI (`http://127.0.0.1:9099` → **Override** tab), synced in real time with Mihomo's live state.
+
+For custom YAML overrides, edit `~/.miko/override.yaml` or manage it via CLI:
 
 ```bash
 miko override show
 miko override set ./my-override.yaml
 ```
 
-You can also edit and apply `override.yaml` directly from the **Override** tab in the Web UI (`http://127.0.0.1:9099`).
+## Directory Layout
+
+All data is consolidated inside `~/.miko` (customizable via `MIKO_HOME`):
+
+```text
+~/.miko/
+├── settings.json        # Miko settings
+├── state.json           # Profile registry & active selection
+├── override.yaml        # Local override snippet merged on apply
+├── profiles/            # Stored local & remote profile YAMLs
+├── backups/             # Automatic config snapshots
+└── mihomo/              # Mihomo work_dir (config.yaml, ui/, mihomo.log)
+```
 
 ---
 
@@ -133,6 +147,6 @@ Commands:
 GitHub Actions (`.github/workflows/release.yml`) automatically builds and publishes cross-platform archives (`darwin`/`linux`, `arm64`/`amd64`) and `checksums.txt` whenever a `v*` tag is pushed:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
