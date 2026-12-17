@@ -166,6 +166,7 @@ function renderBackups() {
               <div class="row-gap">
                 <button class="btn btn-sm btn-ghost" data-backup-action="preview" data-id="${escapeHtml(b.id)}">Preview</button>
                 <button class="btn btn-sm btn-primary" data-backup-action="rollback" data-id="${escapeHtml(b.id)}">Rollback</button>
+                <button class="btn btn-sm btn-danger" data-backup-action="delete" data-id="${escapeHtml(b.id)}">Delete</button>
               </div>
             </td>
           </tr>
@@ -493,6 +494,11 @@ $("#backup-list").addEventListener("click", async (e) => {
       if (!confirm(`Restore backup "${id}"?`)) return;
       const res = await api(`/api/backups/${encodeURIComponent(id)}/rollback`, { method: "POST" });
       notifyApplyResult(res, "Rolled back");
+      refreshAll();
+    } else if (backupAction === "delete") {
+      if (!confirm(`Delete backup "${id}"?`)) return;
+      await api(`/api/backups/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast(`Deleted backup ${id}`);
       refreshAll();
     }
   } catch (err) {

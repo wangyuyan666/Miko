@@ -269,6 +269,18 @@ func (s *Store) ReadBackup(id string) ([]byte, error) {
 	return os.ReadFile(s.BackupPath(clean))
 }
 
+// DeleteBackup removes a backup file by ID.
+func (s *Store) DeleteBackup(id string) error {
+	clean := filepath.Base(strings.TrimSuffix(id, ".yaml"))
+	if clean == "." || clean == ".." || clean == "" {
+		return fmt.Errorf("invalid backup id %q", id)
+	}
+	if err := os.Remove(s.BackupPath(clean)); err != nil {
+		return fmt.Errorf("delete backup %q: %w", id, err)
+	}
+	return nil
+}
+
 func (s *Store) pruneBackups(maxBackups int) error {
 	backups, err := s.ListBackups()
 	if err != nil || len(backups) <= maxBackups {

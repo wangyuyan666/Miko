@@ -540,6 +540,13 @@ func (m *Manager) GetBackupContent(id string) ([]byte, error) {
 	return m.Store.ReadBackup(id)
 }
 
+// DeleteBackup removes a saved backup snapshot by ID.
+func (m *Manager) DeleteBackup(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Store.DeleteBackup(id)
+}
+
 // Rollback restores a backup snapshot (newest if backupID is empty) to target_config and reloads mihomo.
 func (m *Manager) Rollback(ctx context.Context, backupID string) (ApplyResult, error) {
 	m.mu.Lock()

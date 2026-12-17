@@ -86,6 +86,7 @@ func (s *Server) registerRoutes() error {
 
 	s.mux.HandleFunc("GET /api/backups", s.handleListBackups)
 	s.mux.HandleFunc("GET /api/backups/{id}", s.handleGetBackup)
+	s.mux.HandleFunc("DELETE /api/backups/{id}", s.handleDeleteBackup)
 	s.mux.HandleFunc("POST /api/backups/{id}/rollback", s.handleRollback)
 
 	s.mux.HandleFunc("GET /api/override", s.handleGetOverride)
@@ -238,6 +239,15 @@ func (s *Server) handleGetBackup(w http.ResponseWriter, r *http.Request) {
 		"id":      id,
 		"content": string(raw),
 	})
+}
+
+func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.DeleteBackup(id); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
 func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
