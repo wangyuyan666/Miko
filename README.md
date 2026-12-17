@@ -74,11 +74,12 @@ miko service start|stop|restart   # Control Mihomo background service
 miko service status               # Check service state
 miko service logs                 # View recent Mihomo logs
 
-# Quick toggles (TUN / System Proxy)
+# Quick toggles (TUN / System Proxy) & launcher scripts
 miko tun on                       # Enable TUN mode via override.yaml & hot-reload
 miko tun off                      # Disable TUN mode
-miko sysproxy on                  # Enable macOS system proxy (networksetup)
-miko sysproxy off                 # Disable macOS system proxy
+miko sysproxy on                  # Enable macOS/Windows system proxy
+miko sysproxy off                 # Disable system proxy
+miko scripts                      # Export Tinycast / Raycast shortcut scripts to ~/.miko/scripts
 
 # Manage profiles
 miko add main https://example.com/config.yaml --use --interval 24
@@ -150,6 +151,7 @@ Commands:
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
                                       Start embedded Web UI (foreground or background service)
+  scripts                             Export Tinycast / Raycast shortcut scripts to ~/.miko/scripts
   update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)

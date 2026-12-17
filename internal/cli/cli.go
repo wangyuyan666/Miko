@@ -14,6 +14,7 @@ import (
 
 	"github.com/wangyuyan666/Miko/internal/config"
 	"github.com/wangyuyan666/Miko/internal/manager"
+	"github.com/wangyuyan666/Miko/internal/scripts"
 	"github.com/wangyuyan666/Miko/internal/server"
 	"github.com/wangyuyan666/Miko/internal/service"
 	"github.com/wangyuyan666/Miko/internal/sysproxy"
@@ -110,6 +111,8 @@ func Run(args []string) error {
 		return cmdService(mgr, subArgs)
 	case "reload":
 		return cmdReload(ctx, mgr)
+	case "scripts":
+		return cmdScripts(mgr)
 	case "update", "self-update":
 		return cmdSelfUpdate(ctx, mgr)
 	case "uninstall":
@@ -847,6 +850,19 @@ func cmdReload(ctx context.Context, mgr *manager.Manager) error {
 	return nil
 }
 
+func cmdScripts(mgr *manager.Manager) error {
+	outDir, files, err := scripts.ExportRaycast(mgr.Store.Root)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Exported %d Tinycast/Raycast scripts to %s:\n", len(files), outDir)
+	for _, f := range files {
+		fmt.Printf("  - %s\n", f)
+	}
+	fmt.Printf("\nImport %s in Tinycast (Import Raycast Scripts) or Raycast (Script Commands).\n", outDir)
+	return nil
+}
+
 func cmdSelfUpdate(ctx context.Context, mgr *manager.Manager) error {
 	cfg, err := mgr.GetSettings()
 	if err != nil {
@@ -1068,6 +1084,7 @@ Commands:
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
                                       Start embedded Web UI (foreground or background service)
+  scripts                             Export Tinycast / Raycast shortcut scripts to ~/.miko/scripts
   update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)
