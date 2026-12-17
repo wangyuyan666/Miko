@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>miko — Mihomo Config Manager</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">miko</span>
+        <span id="mihomo-badge" class="badge badge-muted">checking...</span>
+        <span id="active-badge" class="badge badge-info">Active: —</span>
+      </div>
+      <div class="top-actions">
+        <a id="webui-link" class="btn btn-ghost" href="#" target="_blank" rel="noopener">Open WebUI ↗</a>
+        <button id="btn-reload" class="btn btn-ghost">Reload Mihomo</button>
+        <button id="btn-update-all" class="btn btn-primary">Update All Remote</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="profiles">Profiles</button>
+      <button class="tab" data-tab="override">Override</button>
+      <button class="tab" data-tab="backups">Backups</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </nav>
+
+    <main>
+      <!-- Profiles Tab -->
+      <section id="tab-profiles" class="panel active">
+        <div class="panel-header">
+          <div>
+            <h2>Configuration Profiles</h2>
+            <p class="muted" id="target-path-hint">Target: —</p>
+          </div>
+          <button id="btn-add-profile" class="btn btn-primary">+ Add Profile</button>
+        </div>
+        <div id="profile-list" class="card-grid"></div>
+      </section>
+
+      <!-- Override Tab -->
+      <section id="tab-override" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Local Override (override.yaml)</h2>
+            <p class="muted">Deep-merged on top of any profile before validation &amp; apply. Ideal for keeping local external-controller, secret, external-ui, or tun settings.</p>
+          </div>
+          <div class="row-gap">
+            <button id="btn-save-override" class="btn btn-ghost">Save Only</button>
+            <button id="btn-save-apply-override" class="btn btn-primary">Save &amp; Apply</button>
+          </div>
+        </div>
+        <textarea id="override-editor" class="code-editor" spellcheck="false" placeholder="# Example:&#10;external-controller: 127.0.0.1:9090&#10;external-ui: ui&#10;tun:&#10;  enable: true"></textarea>
+      </section>
+
+      <!-- Backups Tab -->
+      <section id="tab-backups" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Config Backups</h2>
+            <p class="muted">Automatic snapshots created before every apply or rollback.</p>
+          </div>
+          <button id="btn-rollback-latest" class="btn btn-ghost">Rollback Latest</button>
+        </div>
+        <div id="backup-list" class="table-wrap"></div>
+      </section>
+
+      <!-- Settings Tab -->
+      <section id="tab-settings" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>miko Settings</h2>
+            <p class="muted" id="data-dir-hint">Data Dir: —</p>
+          </div>
+          <button id="btn-save-settings" class="btn btn-primary">Save Settings</button>
+        </div>
+        <form id="settings-form" class="form-grid">
+          <label>Mihomo Binary<input name="mihomo_binary" type="text" /></label>
+          <label>Mihomo Work Dir<input name="work_dir" type="text" /></label>
+          <label>Target config.yaml<input name="target_config" type="text" /></label>
+          <label>Mihomo API URL<input name="api_url" type="text" /></label>
+          <label>API Secret<input name="secret" type="password" autocomplete="off" /></label>
+          <label>WebUI Link (Zashboard / MetaCubeXD)<input name="webui_url" type="text" /></label>
+          <label>miko Listen Address<input name="listen_addr" type="text" /></label>
+          <label>Remote Fetch Proxy URL (optional)<input name="proxy_url" type="text" placeholder="http://127.0.0.1:7890" /></label>
+          <label>Default User-Agent<input name="user_agent" type="text" /></label>
+          <label>Max Backups<input name="max_backups" type="number" min="1" max="100" /></label>
+          <label class="checkbox-label"><input name="validate_on_apply" type="checkbox" /> Run <code>mihomo -t</code> validation before apply</label>
+          <label class="checkbox-label"><input name="reload_on_apply" type="checkbox" /> Hot-reload Mihomo via API on apply</label>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add Profile Modal -->
+  <div id="modal-add" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Add Profile</h3>
+        <button class="btn-icon" data-close="modal-add">✕</button>
+      </div>
+      <form id="form-add" class="stack">
+        <label>Name<input name="name" required placeholder="e.g. main, work, airport-a" /></label>
+        <label>Type
+          <select name="type" id="add-type">
+            <option value="remote">Remote URL</option>
+            <option value="local">Local File / Paste YAML</option>
+          </select>
+        </label>
+        <label id="add-source-label">Source URL or Local Path<input name="source" placeholder="https://example.com/config.yaml or /path/to/config.yaml" /></label>
+        <div id="add-remote-opts" class="form-grid compact">
+          <label>Proxy Mode
+            <select name="proxy_mode">
+              <option value="auto">Auto (proxy → direct)</option>
+              <option value="proxy">Proxy only</option>
+              <option value="direct">Direct only</option>
+            </select>
+          </label>
+          <label>Auto-Update (hours, 0=off)<input name="auto_update_hours" type="number" min="0" value="0" /></label>
+          <label class="span-2">Custom User-Agent (optional)<input name="user_agent" placeholder="default: clash.meta" /></label>
+        </div>
+        <label id="add-content-wrap" class="hidden">YAML Content (optional if local path is set)
+          <textarea name="content" class="code-editor small" spellcheck="false" placeholder="Paste YAML here..."></textarea>
+        </label>
+        <label class="checkbox-label"><input name="activate" type="checkbox" /> Activate immediately after adding</label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modal-add">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit / Replace Profile Modal -->
+  <div id="modal-edit" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Edit / Replace Profile</h3>
+        <button class="btn-icon" data-close="modal-edit">✕</button>
+      </div>
+      <form id="form-edit" class="stack">
+        <input type="hidden" name="name" />
+        <div class="form-grid compact">
+          <label>Type
+            <select name="type">
+              <option value="remote">Remote</option>
+              <option value="local">Local</option>
+            </select>
+          </label>
+          <label>Proxy Mode
+            <select name="proxy_mode">
+              <option value="auto">Auto</option>
+              <option value="proxy">Proxy</option>
+              <option value="direct">Direct</option>
+            </select>
+          </label>
+          <label class="span-2">Source URL / Local Path (leave unchanged or enter new URL/path to replace from source)
+            <input name="source" />
+          </label>
+          <label>Auto-Update (hours)<input name="auto_update_hours" type="number" min="0" /></label>
+          <label>User-Agent<input name="user_agent" /></label>
+        </div>
+        <label>YAML Content (edit directly to replace stored content)
+          <textarea name="content" class="code-editor" spellcheck="false"></textarea>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modal-edit">Cancel</button>
+          <button type="button" id="btn-replace-from-source" class="btn btn-ghost">Fetch / Replace from Source</button>
+          <button type="submit" class="btn btn-primary">Save YAML</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Preview Backup Modal -->
+  <div id="modal-preview" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3 id="preview-title">Backup Preview</h3>
+        <button class="btn-icon" data-close="modal-preview">✕</button>
+      </div>
+      <textarea id="preview-content" class="code-editor" readonly></textarea>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="modal-preview">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

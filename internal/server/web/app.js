@@ -1,0 +1,475 @@
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+const state = {
+  status: null,
+  activeProfile: "",
+  profiles: [],
+  backups: [],
+};
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function toast(msg, kind = "ok") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.textContent = msg;
+  $("#toast-container").appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function notifyApplyResult(res, prefix = "Applied") {
+  if (!res) return;
+  if (res.reload_warning) {
+    toast(`${prefix} ${res.profile_name} (reload warning: ${res.reload_warning})`, "warn");
+  } else if (res.reloaded) {
+    toast(`${prefix} ${res.profile_name} & hot-reloaded Mihomo`, "ok");
+  } else {
+    toast(`${prefix} ${res.profile_name}`, "ok");
+  }
+}
+
+function formatBytes(n) {
+  if (!n) return "0 B";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString();
+}
+
+function escapeHtml(str = "") {
+  return str.replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+async function refreshAll() {
+  await Promise.all([loadStatus(), loadProfiles(), loadBackups(), loadOverride()]);
+}
+
+async function loadStatus() {
+  try {
+    const st = await api("/api/status");
+    state.status = st;
+    const badge = $("#mihomo-badge");
+    if (st.mihomo_online) {
+      badge.className = "badge badge-ok";
+      badge.textContent = `Mihomo ${st.mihomo_version || "online"}`;
+    } else {
+      badge.className = "badge badge-err";
+      badge.textContent = "Mihomo offline";
+    }
+    $("#active-badge").textContent = `Active: ${st.active_profile || "none"}`;
+    $("#target-path-hint").textContent = `Target: ${st.target_config}`;
+    $("#data-dir-hint").textContent = `Data Dir: ${st.data_dir}`;
+    $("#webui-link").href = st.webui_url || "#";
+    populateSettingsForm(st.settings);
+  } catch (err) {
+    toast(`Status error: ${err.message}`, "err");
+  }
+}
+
+async function loadProfiles() {
+  try {
+    const data = await api("/api/profiles");
+    state.activeProfile = data.active_profile || "";
+    state.profiles = data.profiles || [];
+    renderProfiles();
+  } catch (err) {
+    toast(`Load profiles failed: ${err.message}`, "err");
+  }
+}
+
+function renderProfiles() {
+  const container = $("#profile-list");
+  if (!state.profiles.length) {
+    container.innerHTML = `<div class="empty-state">No profiles yet. Click <strong>+ Add Profile</strong> to add a remote URL or local YAML config.</div>`;
+    return;
+  }
+  container.innerHTML = state.profiles.map((p) => {
+    const isActive = p.name === state.activeProfile;
+    const typeBadge = p.type === "remote" ? "badge-info" : "badge-muted";
+    const intervalText = p.auto_update_hours > 0 ? `Auto: ${p.auto_update_hours}h` : "";
+    return `
+      <div class="card ${isActive ? "active-card" : ""}">
+        <div class="card-top">
+          <span class="card-title">${escapeHtml(p.name)}</span>
+          <div class="row-gap">
+            <span class="badge ${typeBadge}">${escapeHtml(p.type)}</span>
+            ${isActive ? `<span class="badge badge-ok">active</span>` : ""}
+          </div>
+        </div>
+        <div class="card-source">${escapeHtml(p.source || "(inline YAML)")}</div>
+        <div class="card-meta">
+          <span>${formatBytes(p.size)}</span>
+          <span>Updated: ${formatTime(p.updated_at)}</span>
+          ${intervalText ? `<span>${intervalText}</span>` : ""}
+        </div>
+        ${p.last_error ? `<div class="card-error">Last error: ${escapeHtml(p.last_error)}</div>` : ""}
+        <div class="card-actions">
+          <button class="btn btn-sm ${isActive ? "btn-ghost" : "btn-primary"}" data-action="use" data-name="${escapeHtml(p.name)}">${isActive ? "Re-Apply" : "Use"}</button>
+          ${p.source ? `<button class="btn btn-sm btn-ghost" data-action="update" data-name="${escapeHtml(p.name)}">Update</button>` : ""}
+          <button class="btn btn-sm btn-ghost" data-action="edit" data-name="${escapeHtml(p.name)}">Edit / Replace</button>
+          <button class="btn btn-sm btn-danger" data-action="delete" data-name="${escapeHtml(p.name)}">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+async function loadBackups() {
+  try {
+    const data = await api("/api/backups");
+    state.backups = data.backups || [];
+    renderBackups();
+  } catch (err) {
+    toast(`Load backups failed: ${err.message}`, "err");
+  }
+}
+
+function renderBackups() {
+  const wrap = $("#backup-list");
+  if (!state.backups.length) {
+    wrap.innerHTML = `<div class="empty-state" style="border:none;">No backups created yet.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>ID</th><th>Profile</th><th>Size</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${state.backups.map((b) => `
+          <tr>
+            <td><code>${escapeHtml(b.id)}</code></td>
+            <td>${escapeHtml(b.profile_name)}</td>
+            <td>${formatBytes(b.size)}</td>
+            <td>${formatTime(b.created_at)}</td>
+            <td>
+              <div class="row-gap">
+                <button class="btn btn-sm btn-ghost" data-backup-action="preview" data-id="${escapeHtml(b.id)}">Preview</button>
+                <button class="btn btn-sm btn-primary" data-backup-action="rollback" data-id="${escapeHtml(b.id)}">Rollback</button>
+              </div>
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function loadOverride() {
+  try {
+    const data = await api("/api/override");
+    $("#override-editor").value = data.content || "";
+  } catch (err) {
+    toast(`Load override failed: ${err.message}`, "err");
+  }
+}
+
+function populateSettingsForm(cfg) {
+  if (!cfg) return;
+  const form = $("#settings-form");
+  for (const [k, v] of Object.entries(cfg)) {
+    const input = form.elements.namedItem(k);
+    if (!input) continue;
+    if (input.type === "checkbox") {
+      input.checked = Boolean(v);
+    } else {
+      input.value = v ?? "";
+    }
+  }
+}
+
+function openModal(id) { $(`#${id}`).classList.remove("hidden"); }
+function closeModal(id) { $(`#${id}`).classList.add("hidden"); }
+
+// Tab switching
+$$(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $$(".tab").forEach((t) => t.classList.remove("active"));
+    $$(".panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    $(`#tab-${btn.dataset.tab}`).classList.add("active");
+  });
+});
+
+// Close modals
+$$("[data-close]").forEach((btn) => {
+  btn.addEventListener("click", () => closeModal(btn.dataset.close));
+});
+
+// Top bar actions
+$("#btn-reload").addEventListener("click", async () => {
+  try {
+    await api("/api/reload", { method: "POST" });
+    toast("Mihomo hot-reloaded");
+    loadStatus();
+  } catch (err) {
+    toast(`Reload failed: ${err.message}`, "err");
+  }
+});
+
+$("#btn-update-all").addEventListener("click", async () => {
+  try {
+    const data = await api("/api/profiles/update-all", { method: "POST" });
+    const results = data.results || [];
+    if (!results.length) {
+      toast("No remote profiles to update", "warn");
+      return;
+    }
+    const failed = results.filter((r) => r.error);
+    if (failed.length) {
+      toast(`Updated ${results.length - failed.length}/${results.length}; ${failed.length} failed`, "warn");
+    } else {
+      toast(`Updated ${results.length} remote profile(s)`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Update all failed: ${err.message}`, "err");
+  }
+});
+
+// Add profile modal
+$("#btn-add-profile").addEventListener("click", () => {
+  $("#form-add").reset();
+  syncAddTypeUI();
+  openModal("modal-add");
+});
+
+function syncAddTypeUI() {
+  const isRemote = $("#add-type").value === "remote";
+  $("#add-remote-opts").classList.toggle("hidden", !isRemote);
+  $("#add-content-wrap").classList.toggle("hidden", isRemote);
+}
+$("#add-type").addEventListener("change", syncAddTypeUI);
+
+$("#form-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = {
+    name: fd.get("name").trim(),
+    type: fd.get("type"),
+    source: fd.get("source").trim(),
+    content: fd.get("content") || "",
+    proxy_mode: fd.get("proxy_mode"),
+    user_agent: fd.get("user_agent").trim(),
+    auto_update_hours: Number(fd.get("auto_update_hours") || 0),
+    activate: fd.get("activate") === "on",
+  };
+  try {
+    const res = await api("/api/profiles", { method: "POST", body: JSON.stringify(payload) });
+    closeModal("modal-add");
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Added & applied");
+    } else {
+      toast(`Added profile ${payload.name}`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Add failed: ${err.message}`, "err");
+  }
+});
+
+// Profile card actions
+$("#profile-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-action]");
+  if (!btn) return;
+  const { action, name } = btn.dataset;
+  btn.disabled = true;
+  try {
+    if (action === "use") {
+      const res = await api(`/api/profiles/${encodeURIComponent(name)}/use`, { method: "POST" });
+      notifyApplyResult(res, "Activated");
+      refreshAll();
+    } else if (action === "update") {
+      const res = await api(`/api/profiles/${encodeURIComponent(name)}/update`, { method: "POST" });
+      if (res.applied) {
+        notifyApplyResult(res.applied, res.changed ? "Updated & applied" : "Re-applied");
+      } else {
+        toast(`Profile ${name} ${res.changed ? "updated" : "already up to date"}`);
+      }
+      refreshAll();
+    } else if (action === "edit") {
+      const data = await api(`/api/profiles/${encodeURIComponent(name)}`);
+      const form = $("#form-edit");
+      $("#edit-modal-title").textContent = `Edit / Replace: ${name}`;
+      form.elements.namedItem("name").value = data.profile.name;
+      form.elements.namedItem("type").value = data.profile.type;
+      form.elements.namedItem("proxy_mode").value = data.profile.proxy_mode || "auto";
+      form.elements.namedItem("source").value = data.profile.source || "";
+      form.elements.namedItem("auto_update_hours").value = data.profile.auto_update_hours || 0;
+      form.elements.namedItem("user_agent").value = data.profile.user_agent || "";
+      form.elements.namedItem("content").value = data.content || "";
+      openModal("modal-edit");
+    } else if (action === "delete") {
+      if (!confirm(`Delete profile "${name}"?`)) return;
+      const force = name === state.activeProfile ? "?force=true" : "";
+      await api(`/api/profiles/${encodeURIComponent(name)}${force}`, { method: "DELETE" });
+      toast(`Deleted profile ${name}`);
+      refreshAll();
+    }
+  } catch (err) {
+    toast(`${action} failed: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Edit / Replace profile submit (save YAML content)
+$("#form-edit").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const name = fd.get("name");
+  const payload = {
+    type: fd.get("type"),
+    source: fd.get("source").trim(),
+    proxy_mode: fd.get("proxy_mode"),
+    user_agent: fd.get("user_agent").trim(),
+    auto_update_hours: Number(fd.get("auto_update_hours") || 0),
+    content: fd.get("content"),
+  };
+  try {
+    const res = await api(`/api/profiles/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    closeModal("modal-edit");
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Replaced & applied");
+    } else {
+      toast(`Saved profile ${name}`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Save failed: ${err.message}`, "err");
+  }
+});
+
+// Replace from Source URL / Local file path
+$("#btn-replace-from-source").addEventListener("click", async () => {
+  const form = $("#form-edit");
+  const name = form.elements.namedItem("name").value;
+  const source = form.elements.namedItem("source").value.trim();
+  if (!source) {
+    toast("Please enter a Source URL or local file path", "warn");
+    return;
+  }
+  const payload = {
+    type: form.elements.namedItem("type").value,
+    source,
+    proxy_mode: form.elements.namedItem("proxy_mode").value,
+    user_agent: form.elements.namedItem("user_agent").value.trim(),
+    auto_update_hours: Number(form.elements.namedItem("auto_update_hours").value || 0),
+  };
+  try {
+    const res = await api(`/api/profiles/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    closeModal("modal-edit");
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Replaced from source & applied");
+    } else {
+      toast(`Replaced ${name} from source`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Replace from source failed: ${err.message}`, "err");
+  }
+});
+
+// Override actions
+async function saveOverride(apply) {
+  try {
+    const res = await api("/api/override", {
+      method: "PUT",
+      body: JSON.stringify({ content: $("#override-editor").value, apply }),
+    });
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Saved override & applied");
+    } else {
+      toast("Saved override.yaml");
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Save override failed: ${err.message}`, "err");
+  }
+}
+$("#btn-save-override").addEventListener("click", () => saveOverride(false));
+$("#btn-save-apply-override").addEventListener("click", () => saveOverride(true));
+
+// Backup actions
+$("#btn-rollback-latest").addEventListener("click", async () => {
+  if (!confirm("Rollback to the latest backup?")) return;
+  try {
+    const res = await api("/api/backups/latest/rollback", { method: "POST" });
+    notifyApplyResult(res, "Rolled back");
+    refreshAll();
+  } catch (err) {
+    toast(`Rollback failed: ${err.message}`, "err");
+  }
+});
+
+$("#backup-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-backup-action]");
+  if (!btn) return;
+  const { backupAction, id } = btn.dataset;
+  try {
+    if (backupAction === "preview") {
+      const data = await api(`/api/backups/${encodeURIComponent(id)}`);
+      $("#preview-title").textContent = `Backup: ${id}`;
+      $("#preview-content").value = data.content || "";
+      openModal("modal-preview");
+    } else if (backupAction === "rollback") {
+      if (!confirm(`Restore backup "${id}"?`)) return;
+      const res = await api(`/api/backups/${encodeURIComponent(id)}/rollback`, { method: "POST" });
+      notifyApplyResult(res, "Rolled back");
+      refreshAll();
+    }
+  } catch (err) {
+    toast(`${backupAction} failed: ${err.message}`, "err");
+  }
+});
+
+// Settings save
+$("#btn-save-settings").addEventListener("click", async () => {
+  const form = $("#settings-form");
+  const payload = {
+    mihomo_binary: form.elements.namedItem("mihomo_binary").value.trim(),
+    work_dir: form.elements.namedItem("work_dir").value.trim(),
+    target_config: form.elements.namedItem("target_config").value.trim(),
+    api_url: form.elements.namedItem("api_url").value.trim(),
+    secret: form.elements.namedItem("secret").value,
+    webui_url: form.elements.namedItem("webui_url").value.trim(),
+    listen_addr: form.elements.namedItem("listen_addr").value.trim(),
+    proxy_url: form.elements.namedItem("proxy_url").value.trim(),
+    user_agent: form.elements.namedItem("user_agent").value.trim(),
+    max_backups: Number(form.elements.namedItem("max_backups").value || 10),
+    validate_on_apply: form.elements.namedItem("validate_on_apply").checked,
+    reload_on_apply: form.elements.namedItem("reload_on_apply").checked,
+  };
+  try {
+    await api("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+    toast("Settings saved");
+    loadStatus();
+  } catch (err) {
+    toast(`Save settings failed: ${err.message}`, "err");
+  }
+});
+
+refreshAll();

@@ -1,0 +1,116 @@
+package mihomo
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// VersionInfo represents the response from GET /version.
+type VersionInfo struct {
+	Version string `json:"version"`
+	Meta    bool   `json:"meta"`
+}
+
+// Client interacts with the local mihomo binary and REST controller API.
+type Client struct {
+	HTTPClient *http.Client
+}
+
+// NewClient creates a Client with sensible timeouts.
+func NewClient() *Client {
+	return &Client{
+		HTTPClient: &http.Client{Timeout: 8 * time.Second},
+	}
+}
+
+// Validate runs `mihomo -t -d <workDir> -f <configPath>` to verify config validity.
+func (c *Client) Validate(ctx context.Context, binary, workDir, configPath string) error {
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+	}
+	args := []string{"-t"}
+	if strings.TrimSpace(workDir) != "" {
+		args = append(args, "-d", workDir)
+	}
+	args = append(args, "-f", configPath)
+
+	cmd := exec.CommandContext(ctx, binary, args...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(output))
+		if msg == "" {
+			return fmt.Errorf("mihomo validation failed: %w", err)
+		}
+		return fmt.Errorf("mihomo validation failed: %s", msg)
+	}
+	return nil
+}
+
+// Version queries GET /version on the mihomo controller API.
+func (c *Client) Version(ctx context.Context, apiURL, secret string) (VersionInfo, error) {
+	var info VersionInfo
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(apiURL, "/")+"/version", nil)
+	if err != nil {
+		return info, err
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return info, err
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return info, fmt.Errorf("mihomo API returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return info, fmt.Errorf("decode version response: %w", err)
+	}
+	return info, nil
+}
+
+// Reload instructs a running mihomo instance to hot-reload targetConfigPath via PUT /configs?force=true.
+func (c *Client) Reload(ctx context.Context, apiURL, secret, targetConfigPath string) error {
+	absPath, err := filepath.Abs(targetConfigPath)
+	if err != nil {
+		absPath = targetConfigPath
+	}
+	payload, err := json.Marshal(map[string]string{"path": absPath})
+	if err != nil {
+		return err
+	}
+	url := strings.TrimRight(apiURL, "/") + "/configs?force=true"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("reload request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("mihomo reload returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}

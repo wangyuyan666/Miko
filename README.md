@@ -1,0 +1,115 @@
+# Miko
+
+**miko** is a lightweight configuration manager for **Mihomo bare core + WebUI** setups — shipped as a single Go binary with an embedded Web UI and zero runtime dependencies.
+
+It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` / `systemd`, while **miko** handles **local & remote profile management, local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime operations (switching nodes, latency tests, connections) remain in Zashboard / MetaCubeXD.
+
+---
+
+## One-Line Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash
+```
+
+You can also pass a remote URL or local YAML file during installation to activate it immediately:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash -s -- --config https://example.com/config.yaml
+```
+
+> Supports macOS (Apple Silicon / Intel) and Linux (amd64 / arm64). The installer downloads prebuilt binaries from GitHub Releases and automatically falls back to building from source if Go is available.
+
+---
+
+## Quick Start
+
+Running `miko` with no arguments (automatically launched right after installation) opens the interactive control menu:
+
+```bash
+miko
+```
+
+You can also apply a config file or URL and start the embedded Web UI (`http://127.0.0.1:9099`) directly in one command:
+
+```bash
+# Apply a remote or local config and start the Web UI
+miko serve --config https://example.com/config.yaml
+
+# Or using a local file
+miko serve --config ./config.yaml
+```
+
+Afterwards, simply run `miko serve`, or manage everything from the CLI:
+
+```bash
+# Configure Mihomo paths and API settings (defaults: ~/.config/mihomo/config.yaml & http://127.0.0.1:9090)
+miko config set target_config ~/.config/mihomo/config.yaml
+miko config set api_url http://127.0.0.1:9090
+miko config set secret "your-secret"
+miko config set webui_url http://127.0.0.1:9090/ui
+miko config set proxy_url http://127.0.0.1:7890   # Optional: try proxy first when fetching remote configs, fallback to direct
+
+# Manage profiles
+miko add main https://example.com/config.yaml --use --interval 24
+miko add local-dev ./local.yaml
+miko list                         # List all profiles
+miko use main                     # Apply profile (merge override -> validate -> backup -> replace -> hot-reload)
+miko update                       # Update the active profile (fetch remote or re-read local source)
+miko update --all                 # Update all remote profiles
+miko replace main <url-or-file>   # Replace an existing profile's source or content
+miko backups                      # List automatic backups
+miko rollback                     # Roll back to the latest backup
+miko status                       # Show miko & Mihomo status
+```
+
+## Local Override (`override.yaml`)
+
+Remote configs usually only define proxies and rules. Put machine-specific fields (`external-controller`, `secret`, `external-ui`, `tun`, etc.) in `override.yaml`, and `miko` will deep-merge them before every validation and apply:
+
+```bash
+miko override show
+miko override set ./my-override.yaml
+```
+
+You can also edit and apply `override.yaml` directly from the **Override** tab in the Web UI (`http://127.0.0.1:9099`).
+
+---
+
+## Command Menu
+
+```text
+Usage:
+  miko                                Launch interactive control menu
+  miko [--home <dir>] <command> [arguments]
+
+Commands:
+  init                                Initialize miko data directory & settings
+  status                              Show miko & mihomo runtime status
+  add <name> <url|file> [--use]       Add a remote or local profile
+  list (ls)                           List all profiles
+  use <name>                          Apply profile (merge -> validate -> backup -> reload)
+  update [name | --all]               Update remote profile(s) or re-import local source
+  replace <name> <url|file> [--use]   Replace an existing profile's source/content
+  rm <name> [--force]                 Remove a profile
+  backups                             List config backups
+  rollback [backup-id]                Restore latest or specific backup
+  override [show | set <file> | clear]
+                                      Manage local override.yaml merged on apply
+  config [show | set <key> <value>]   View or edit miko settings
+  reload                              Trigger mihomo API hot-reload
+  serve [--addr 127.0.0.1:9099] [--config <url|file>]
+                                      Start embedded Web UI + auto-updater
+  version                             Show miko version
+```
+
+---
+
+## Releasing (Maintainers)
+
+GitHub Actions (`.github/workflows/release.yml`) automatically builds and publishes cross-platform archives (`darwin`/`linux`, `arm64`/`amd64`) and `checksums.txt` whenever a `v*` tag is pushed:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```

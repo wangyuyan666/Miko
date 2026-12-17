@@ -1,0 +1,122 @@
+package manager
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	dataDir := filepath.Join(tmp, "miko")
+	targetCfg := filepath.Join(tmp, "mihomo", "config.yaml")
+
+	var reloadedPath string
+	remoteYAML := "port: 7890\nmode: rule\n"
+	fakeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sub.yaml":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(remoteYAML))
+		case r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.test","meta":true}`))
+		case r.URL.Path == "/configs" && r.Method == http.MethodPut:
+			reloadedPath = r.URL.RawQuery
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer fakeSrv.Close()
+
+	mgr, err := New(dataDir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	cfg.TargetConfig = targetCfg
+	cfg.WorkDir = filepath.Dir(targetCfg)
+	cfg.APIURL = fakeSrv.URL
+	cfg.ValidateOnApply = false // unit test without invoking external binary
+	cfg.ReloadOnApply = true
+	if _, err := mgr.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	// 1. Add remote profile and activate
+	prof, applied, err := mgr.AddProfile(ctx, AddProfileInput{
+		Name:     "remote-main",
+		Source:   fakeSrv.URL + "/sub.yaml",
+		Activate: true,
+	})
+	if err != nil {
+		t.Fatalf("AddProfile remote: %v", err)
+	}
+	if prof.Type != "remote" || applied == nil || !applied.Reloaded {
+		t.Fatalf("unexpected add result: prof=%+v applied=%+v", prof, applied)
+	}
+	if reloadedPath != "force=true" {
+		t.Fatalf("expected reload force=true, got %q", reloadedPath)
+	}
+
+	// 2. Save override and apply
+	ovRes, err := mgr.SaveOverride(ctx, []byte("external-controller: 127.0.0.1:9090\n"), true)
+	if err != nil {
+		t.Fatalf("SaveOverride: %v", err)
+	}
+	if ovRes == nil || ovRes.BackupID == "" {
+		t.Fatalf("expected backup created on override apply, got %+v", ovRes)
+	}
+	rawTarget, err := os.ReadFile(targetCfg)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if !strings.Contains(string(rawTarget), "external-controller: 127.0.0.1:9090") {
+		t.Fatalf("override not merged into target:\n%s", string(rawTarget))
+	}
+
+	// 3. Update remote profile after remote content changes
+	remoteYAML = "port: 7891\nmode: global\n"
+	upd, err := mgr.UpdateProfile(ctx, "remote-main")
+	if err != nil {
+		t.Fatalf("UpdateProfile: %v", err)
+	}
+	if !upd.Changed || upd.Applied == nil {
+		t.Fatalf("expected changed & applied, got %+v", upd)
+	}
+	rawTarget, _ = os.ReadFile(targetCfg)
+	if !strings.Contains(string(rawTarget), "port: 7891") || !strings.Contains(string(rawTarget), "external-controller") {
+		t.Fatalf("updated target missing expected content:\n%s", string(rawTarget))
+	}
+
+	// 4. Rollback to previous snapshot (before port 7891)
+	rb, err := mgr.Rollback(ctx, "")
+	if err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+	if !rb.Reloaded {
+		t.Fatalf("expected rollback reload")
+	}
+	rawTarget, _ = os.ReadFile(targetCfg)
+	if !strings.Contains(string(rawTarget), "port: 7890") {
+		t.Fatalf("expected rolled back port 7890, got:\n%s", string(rawTarget))
+	}
+
+	// 5. Status check
+	st, err := mgr.Status(ctx)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if !st.MihomoOnline || st.MihomoVersion != "v1.19.test" {
+		t.Fatalf("unexpected status: %+v", st)
+	}
+}
