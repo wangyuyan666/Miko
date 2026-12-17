@@ -1,6 +1,12 @@
-# Miko
+<p align="center">
+  <img src="assets/app_icon_with_bg.png" alt="Miko" width="96" />
+</p>
 
-**miko** is a lightweight configuration manager for **Mihomo bare core + WebUI** setups — shipped as a single Go binary with an embedded Web UI and zero runtime dependencies.
+<h1 align="center">Miko</h1>
+
+<p align="center">
+  Lightweight configuration manager for <strong>Mihomo bare core + WebUI</strong> — single Go binary, Liquid Glass Web UI, zero runtime dependencies.
+</p>
 
 It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` (macOS), `systemd` (Linux), or Task Scheduler (Windows), while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / macOS & Windows System Proxy / live state sync), local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
 

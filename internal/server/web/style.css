@@ -78,6 +78,14 @@ body {
   flex-wrap: wrap;
 }
 
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 8px rgba(56, 189, 248, 0.35));
+}
+
 .logo {
   font-size: 22px;
   font-weight: 700;
