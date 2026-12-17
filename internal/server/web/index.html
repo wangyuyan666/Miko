@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>miko — Mihomo Config Manager</title>
+  <title>Miko — Mihomo Config Manager</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="logo">miko</span>
+        <span class="logo">Miko</span>
+        <span id="miko-version" class="version-tag"></span>
         <span id="mihomo-badge" class="badge badge-muted">checking...</span>
         <span id="active-badge" class="badge badge-info">Profile: —</span>
       </div>
@@ -64,6 +65,19 @@
               <input id="toggle-tun" type="checkbox" />
               <span class="slider"></span>
             </label>
+          </div>
+
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">TUN Stack</div>
+              <div class="muted">Mihomo TUN network stack (default: mips)</div>
+            </div>
+            <select id="toggle-tun-stack">
+              <option value="mips">mips</option>
+              <option value="mixed">mixed</option>
+              <option value="system">system</option>
+              <option value="gvisor">gvisor</option>
+            </select>
           </div>
 
           <div class="toggle-card" id="card-sysproxy">

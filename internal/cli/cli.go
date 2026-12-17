@@ -934,7 +934,7 @@ func cmdServe(mgr *manager.Manager, args []string) error {
 		}
 	}
 
-	srv, err := server.New(mgr)
+	srv, err := server.New(mgr, Version)
 	if err != nil {
 		return err
 	}

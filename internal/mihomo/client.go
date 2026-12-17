@@ -19,6 +19,19 @@ type VersionInfo struct {
 	Meta    bool   `json:"meta"`
 }
 
+// RuntimeConfig represents the subset of live fields returned by GET /configs.
+type RuntimeConfig struct {
+	Mode      string `json:"mode"`
+	AllowLAN  bool   `json:"allow-lan"`
+	IPv6      bool   `json:"ipv6"`
+	MixedPort int    `json:"mixed-port"`
+	Port      int    `json:"port"`
+	TUN       struct {
+		Enable bool   `json:"enable"`
+		Stack  string `json:"stack"`
+	} `json:"tun"`
+}
+
 // Client interacts with the local mihomo binary and REST controller API.
 type Client struct {
 	HTTPClient *http.Client
@@ -80,6 +93,32 @@ func (c *Client) Version(ctx context.Context, apiURL, secret string) (VersionInf
 		return info, fmt.Errorf("decode version response: %w", err)
 	}
 	return info, nil
+}
+
+// GetConfigs queries GET /configs on the mihomo controller API for live runtime values.
+func (c *Client) GetConfigs(ctx context.Context, apiURL, secret string) (RuntimeConfig, error) {
+	var rc RuntimeConfig
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(apiURL, "/")+"/configs", nil)
+	if err != nil {
+		return rc, err
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return rc, err
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return rc, fmt.Errorf("mihomo API returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if err := json.Unmarshal(body, &rc); err != nil {
+		return rc, fmt.Errorf("decode configs response: %w", err)
+	}
+	return rc, nil
 }
 
 // Reload instructs a running mihomo instance to hot-reload targetConfigPath via PUT /configs?force=true.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -15,6 +16,7 @@ import (
 // QuickToggles represents the current effective state of common Mihomo/OS toggles.
 type QuickToggles struct {
 	TUNEnabled  bool            `json:"tun_enabled"`
+	TUNStack    string          `json:"tun_stack"`
 	SystemProxy sysproxy.Status `json:"system_proxy"`
 	AllowLAN    bool            `json:"allow_lan"`
 	IPv6        bool            `json:"ipv6"`
@@ -25,6 +27,7 @@ type QuickToggles struct {
 // TogglePatch specifies one or more quick toggles to update.
 type TogglePatch struct {
 	TUNEnabled  *bool   `json:"tun_enabled,omitempty"`
+	TUNStack    *string `json:"tun_stack,omitempty"`
 	SystemProxy *bool   `json:"system_proxy,omitempty"`
 	AllowLAN    *bool   `json:"allow_lan,omitempty"`
 	IPv6        *bool   `json:"ipv6,omitempty"`
@@ -50,6 +53,7 @@ func (m *Manager) GetQuickToggles() (QuickToggles, error) {
 	m.mu.Unlock()
 
 	toggles := QuickToggles{
+		TUNStack:    "mips",
 		Mode:        "rule",
 		MixedPort:   7890,
 		SystemProxy: sysproxy.GetStatus(),
@@ -62,6 +66,26 @@ func (m *Manager) GetQuickToggles() (QuickToggles, error) {
 	if len(overrideRaw) > 0 {
 		readTogglesFromYAML(overrideRaw, &toggles)
 	}
+
+	// Overlay live runtime state from Mihomo API when online so changes made in Zashboard stay in sync.
+	rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if live, err := m.Mihomo.GetConfigs(rctx, cfg.APIURL, cfg.Secret); err == nil {
+		if strings.TrimSpace(live.Mode) != "" {
+			toggles.Mode = strings.ToLower(strings.TrimSpace(live.Mode))
+		}
+		toggles.AllowLAN = live.AllowLAN
+		toggles.IPv6 = live.IPv6
+		if live.MixedPort > 0 {
+			toggles.MixedPort = live.MixedPort
+		} else if live.Port > 0 {
+			toggles.MixedPort = live.Port
+		}
+		toggles.TUNEnabled = live.TUN.Enable
+		if strings.TrimSpace(live.TUN.Stack) != "" {
+			toggles.TUNStack = strings.ToLower(strings.TrimSpace(live.TUN.Stack))
+		}
+	}
 	return toggles, nil
 }
 
@@ -70,6 +94,7 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 	var applied *ApplyResult
 
 	hasYAMLChange := patch.TUNEnabled != nil ||
+		patch.TUNStack != nil ||
 		patch.AllowLAN != nil ||
 		patch.IPv6 != nil ||
 		patch.Mode != nil ||
@@ -93,24 +118,36 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 			}
 		}
 
-		if patch.TUNEnabled != nil {
+		if patch.TUNEnabled != nil || patch.TUNStack != nil {
 			tunMap, _ := doc["tun"].(map[string]any)
 			if tunMap == nil {
 				tunMap = map[string]any{}
 			}
-			tunMap["enable"] = *patch.TUNEnabled
-			if *patch.TUNEnabled {
-				if _, ok := tunMap["stack"]; !ok {
-					tunMap["stack"] = "mixed"
+			if patch.TUNEnabled != nil {
+				tunMap["enable"] = *patch.TUNEnabled
+				if *patch.TUNEnabled {
+					if _, ok := tunMap["stack"]; !ok {
+						tunMap["stack"] = "mips"
+					}
+					if _, ok := tunMap["auto-route"]; !ok {
+						tunMap["auto-route"] = true
+					}
+					if _, ok := tunMap["auto-detect-interface"]; !ok {
+						tunMap["auto-detect-interface"] = true
+					}
+					if _, ok := tunMap["dns-hijack"]; !ok {
+						tunMap["dns-hijack"] = []string{"any:53"}
+					}
 				}
-				if _, ok := tunMap["auto-route"]; !ok {
-					tunMap["auto-route"] = true
-				}
-				if _, ok := tunMap["auto-detect-interface"]; !ok {
-					tunMap["auto-detect-interface"] = true
-				}
-				if _, ok := tunMap["dns-hijack"]; !ok {
-					tunMap["dns-hijack"] = []string{"any:53"}
+			}
+			if patch.TUNStack != nil {
+				stack := strings.ToLower(strings.TrimSpace(*patch.TUNStack))
+				switch stack {
+				case "mips", "mixed", "system", "gvisor":
+					tunMap["stack"] = stack
+				default:
+					m.mu.Unlock()
+					return ToggleResult{}, fmt.Errorf("invalid tun_stack %q (expected: mips, mixed, system, gvisor)", *patch.TUNStack)
 				}
 			}
 			doc["tun"] = tunMap
@@ -211,6 +248,9 @@ func readTogglesFromYAML(raw []byte, dst *QuickToggles) {
 	if tun, ok := doc["tun"].(map[string]any); ok {
 		if en, ok := tun["enable"].(bool); ok {
 			dst.TUNEnabled = en
+		}
+		if st, ok := tun["stack"].(string); ok && strings.TrimSpace(st) != "" {
+			dst.TUNStack = strings.ToLower(strings.TrimSpace(st))
 		}
 	}
 	if v, ok := doc["allow-lan"].(bool); ok {

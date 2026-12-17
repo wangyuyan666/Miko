@@ -40,7 +40,8 @@ func New(dataDir string) (*Manager, error) {
 
 // StatusInfo summarizes the current state of miko and mihomo.
 type StatusInfo struct {
-	DataDir        string          `json:"data_dir"`
+	MikoVersion   string          `json:"miko_version,omitempty"`
+	DataDir       string          `json:"data_dir"`
 	ActiveProfile  string          `json:"active_profile"`
 	ProfileCount   int             `json:"profile_count"`
 	BackupCount    int             `json:"backup_count"`

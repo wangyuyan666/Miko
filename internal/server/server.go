@@ -20,15 +20,17 @@ var webFS embed.FS
 
 // Server exposes miko's JSON API and embedded Web UI.
 type Server struct {
-	mgr *manager.Manager
-	mux *http.ServeMux
+	mgr     *manager.Manager
+	version string
+	mux     *http.ServeMux
 }
 
 // New creates a configured Server.
-func New(mgr *manager.Manager) (*Server, error) {
+func New(mgr *manager.Manager, version string) (*Server, error) {
 	s := &Server{
-		mgr: mgr,
-		mux: http.NewServeMux(),
+		mgr:     mgr,
+		version: version,
+		mux:     http.NewServeMux(),
 	}
 	if err := s.registerRoutes(); err != nil {
 		return nil, err
@@ -112,6 +114,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	info.MikoVersion = s.version
 	writeJSON(w, http.StatusOK, info)
 }
 

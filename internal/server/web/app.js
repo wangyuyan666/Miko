@@ -75,6 +75,9 @@ async function loadStatus() {
       badge.className = "badge badge-err";
       badge.textContent = "Mihomo offline";
     }
+    if (st.miko_version) {
+      $("#miko-version").textContent = st.miko_version;
+    }
     $("#active-badge").textContent = `Profile: ${st.active_profile || "none"}`;
     $("#target-path-hint").textContent = `Target: ${st.target_config}`;
     $("#data-dir-hint").textContent = `Data Dir: ${st.data_dir}`;
@@ -185,6 +188,7 @@ async function loadToggles() {
   try {
     const t = await api("/api/toggles");
     $("#toggle-tun").checked = Boolean(t.tun_enabled);
+    $("#toggle-tun-stack").value = t.tun_stack || "mips";
     $("#toggle-lan").checked = Boolean(t.allow_lan);
     $("#toggle-ipv6").checked = Boolean(t.ipv6);
     $("#toggle-mode").value = t.mode || "rule";
@@ -194,9 +198,7 @@ async function loadToggles() {
     const spInput = $("#toggle-sysproxy");
     spInput.disabled = !sp.supported;
     spInput.checked = Boolean(sp.enabled);
-    $("#sysproxy-meta").textContent = sp.supported
-      ? (sp.service ? `(${sp.service})` : "")
-      : "(macOS only)";
+    $("#sysproxy-meta").textContent = sp.supported ? "" : "(macOS only)";
   } catch (err) {
     toast(`Load toggles failed: ${err.message}`, "err");
   }
@@ -451,6 +453,7 @@ $("#btn-save-apply-override").addEventListener("click", () => saveOverride(true)
 
 // Quick toggles handlers
 $("#toggle-tun").addEventListener("change", (e) => patchToggle({ tun_enabled: e.target.checked }, "TUN mode"));
+$("#toggle-tun-stack").addEventListener("change", (e) => patchToggle({ tun_stack: e.target.value }, "TUN stack"));
 $("#toggle-sysproxy").addEventListener("change", (e) => patchToggle({ system_proxy: e.target.checked }, "System proxy"));
 $("#toggle-lan").addEventListener("change", (e) => patchToggle({ allow_lan: e.target.checked }, "Allow LAN"));
 $("#toggle-ipv6").addEventListener("change", (e) => patchToggle({ ipv6: e.target.checked }, "IPv6"));
