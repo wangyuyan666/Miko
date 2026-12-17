@@ -75,6 +75,8 @@ func Run(args []string) error {
 	switch cmd {
 	case "init":
 		return cmdInit(mgr)
+	case "start":
+		return cmdStart(ctx, mgr, subArgs)
 	case "status":
 		return cmdStatus(ctx, mgr)
 	case "add":
@@ -127,6 +129,145 @@ func cmdInit(mgr *manager.Manager) error {
 	fmt.Printf("  Target config: %s\n", cfg.TargetConfig)
 	fmt.Printf("  Mihomo API:    %s\n", cfg.APIURL)
 	fmt.Printf("  WebUI link:    %s\n", cfg.WebUIURL)
+	return nil
+}
+
+func cmdStart(ctx context.Context, mgr *manager.Manager, args []string) error {
+	fs := flag.NewFlagSet("start", flag.ContinueOnError)
+	cfgSrc := fs.String("config", "", "remote URL or local YAML file to use if no config is active")
+	profName := fs.String("name", "default", "profile name used with --config")
+	daemon := fs.Bool("daemon", true, "macOS: install as root LaunchDaemon (required for TUN mode)")
+	if _, err := parseFlagsMixed(fs, args); err != nil {
+		return err
+	}
+	return smartStart(ctx, mgr, *cfgSrc, *profName, *daemon, nil)
+}
+
+// smartStart brings Mihomo from zero to running in one step:
+// 1. Install mihomo binary if missing
+// 2. Install Zashboard WebUI if missing (best-effort)
+// 3. Add/apply config if provided or missing
+// 4. Register & start service (or start/reload if already installed)
+func smartStart(ctx context.Context, mgr *manager.Manager, cfgSrc, profName string, daemon bool, askDaemon func() (bool, bool)) error {
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		return err
+	}
+
+	// Step 1: Ensure mihomo binary exists
+	binPath := service.ResolveBinaryPath(cfg.MihomoBinary)
+	if _, err := os.Stat(binPath); err != nil {
+		fmt.Println("[1/4] Mihomo binary not found — installing latest official release...")
+		tag, installedPath, err := service.InstallCore(ctx, binPath, cfg.ProxyURL)
+		if err != nil {
+			return fmt.Errorf("auto-install mihomo core: %w", err)
+		}
+		cfg.MihomoBinary = installedPath
+		if _, err := mgr.SaveSettings(cfg); err != nil {
+			return err
+		}
+		fmt.Printf("  [ok] Installed Mihomo %s -> %s\n", tag, installedPath)
+	}
+
+	// Step 2: Ensure Zashboard WebUI exists (best-effort)
+	uiDir := cfg.WorkDir + string(os.PathSeparator) + "ui"
+	if _, err := os.Stat(uiDir); err != nil {
+		fmt.Println("[2/4] Zashboard WebUI not found — installing...")
+		if installedUI, err := service.InstallWebUI(ctx, cfg.WorkDir, cfg.ProxyURL); err != nil {
+			fmt.Printf("  [warn] Skipped WebUI install: %v\n", err)
+		} else {
+			fmt.Printf("  [ok] Installed Zashboard -> %s\n", installedUI)
+		}
+	}
+
+	// Step 3: Ensure target config exists (or apply provided --config)
+	if strings.TrimSpace(cfgSrc) != "" {
+		fmt.Printf("[3/4] Applying config %q...\n", cfgSrc)
+		_, profiles, err := mgr.ListProfiles()
+		if err != nil {
+			return err
+		}
+		exists := false
+		for _, p := range profiles {
+			if p.Name == profName {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			_, applied, err := mgr.ReplaceProfile(ctx, manager.ReplaceProfileInput{
+				Name:   profName,
+				Source: cfgSrc,
+				Apply:  true,
+			})
+			if err != nil {
+				return err
+			}
+			if applied != nil {
+				printApplyResult(*applied)
+			}
+		} else {
+			_, applied, err := mgr.AddProfile(ctx, manager.AddProfileInput{
+				Name:     profName,
+				Source:   cfgSrc,
+				Activate: true,
+			})
+			if err != nil {
+				return err
+			}
+			if applied != nil {
+				printApplyResult(*applied)
+			}
+		}
+	} else if _, err := os.Stat(cfg.TargetConfig); err != nil {
+		active, _, _ := mgr.ListProfiles()
+		if active != "" {
+			fmt.Printf("[3/4] Applying active profile %q...\n", active)
+			res, err := mgr.UseProfile(ctx, active)
+			if err != nil {
+				return err
+			}
+			printApplyResult(res)
+		} else {
+			return fmt.Errorf("no config found at %s (pass --config <url|file> or add a profile first)", cfg.TargetConfig)
+		}
+	}
+
+	// Step 4: Register & start (or start/reload) Mihomo system service
+	svc := service.GetStatus(cfg)
+	switch {
+	case !svc.Installed:
+		if askDaemon != nil {
+			d, ok := askDaemon()
+			if !ok {
+				return fmt.Errorf("cancelled")
+			}
+			daemon = d
+		}
+		fmt.Println("[4/4] Registering & starting Mihomo system service...")
+		st, err := service.Install(cfg, service.InstallOptions{Daemon: daemon})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("  [ok] Mihomo service running (%s)\n", st.Mode)
+	case !svc.Running:
+		fmt.Println("[4/4] Starting Mihomo service...")
+		if err := service.Start(cfg); err != nil {
+			return err
+		}
+		fmt.Println("  [ok] Mihomo service started")
+	default:
+		fmt.Println("[4/4] Mihomo service already running — hot-reloading config...")
+		if err := mgr.ReloadMihomo(ctx); err != nil {
+			fmt.Printf("  [warn] Hot-reload failed (%v), restarting service...\n", err)
+			if err2 := service.Restart(cfg); err2 != nil {
+				return err2
+			}
+		}
+		fmt.Println("  [ok] Mihomo is up and running")
+	}
+
+	fmt.Printf("\nReady! Mihomo WebUI: %s\n", cfg.WebUIURL)
 	return nil
 }
 
@@ -781,6 +922,7 @@ Usage:
   miko [--home <dir>] <command> [arguments]
 
 Commands:
+  start [--config <url|file>]         One-step setup & start (core + WebUI + config + service)
   init                                Initialize miko data directory & settings
   status                              Show miko & mihomo runtime status
   add <name> <url|file> [--use]       Add a remote or local profile

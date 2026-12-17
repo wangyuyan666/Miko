@@ -24,20 +24,20 @@ curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh |
 
 ## Quick Start
 
-Running `miko` with no arguments (automatically launched right after installation) opens the interactive control menu:
+Running `miko` (automatically launched right after installation) opens the interactive control menu — select **`1. Start Mihomo`** to automatically install the Mihomo core + Zashboard WebUI (if missing), apply your config, and start the background service in one step:
 
 ```bash
 miko
 ```
 
-You can also apply a config file or URL and start the embedded Web UI (`http://127.0.0.1:9099`) directly in one command:
+Or do it in a single CLI command:
 
 ```bash
-# Apply a remote or local config and start the Web UI
-miko serve --config https://example.com/config.yaml
+# One-step setup & start Mihomo with a remote URL or local file
+miko start --config https://example.com/config.yaml
 
-# Or using a local file
-miko serve --config ./config.yaml
+# Launch miko's embedded Web management UI (http://127.0.0.1:9099)
+miko serve
 ```
 
 Afterwards, simply run `miko serve`, or manage everything from the CLI:
@@ -92,6 +92,7 @@ Usage:
   miko [--home <dir>] <command> [arguments]
 
 Commands:
+  start [--config <url|file>]         One-step setup & start (core + WebUI + config + service)
   init                                Initialize miko data directory & settings
   status                              Show miko & mihomo runtime status
   add <name> <url|file> [--use]       Add a remote or local profile
