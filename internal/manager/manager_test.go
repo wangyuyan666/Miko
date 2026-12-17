@@ -119,4 +119,27 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	if !st.MihomoOnline || st.MihomoVersion != "v1.19.test" {
 		t.Fatalf("unexpected status: %+v", st)
 	}
+
+	// 6. Quick toggles (TUN on -> AllowLAN on -> TUN off) while preserving existing override keys
+	on := true
+	off := false
+	modeGlobal := "global"
+	tRes, err := mgr.ApplyQuickToggles(ctx, TogglePatch{TUNEnabled: &on, AllowLAN: &on, Mode: &modeGlobal})
+	if err != nil {
+		t.Fatalf("ApplyQuickToggles on: %v", err)
+	}
+	if !tRes.Toggles.TUNEnabled || !tRes.Toggles.AllowLAN || tRes.Toggles.Mode != "global" {
+		t.Fatalf("unexpected toggles state: %+v", tRes.Toggles)
+	}
+	ovAfter, _ := mgr.GetOverride()
+	if !strings.Contains(string(ovAfter), "external-controller: 127.0.0.1:9090") || !strings.Contains(string(ovAfter), "auto-route: true") {
+		t.Fatalf("override.yaml missing preserved or tun keys:\n%s", string(ovAfter))
+	}
+	tRes2, err := mgr.ApplyQuickToggles(ctx, TogglePatch{TUNEnabled: &off})
+	if err != nil {
+		t.Fatalf("ApplyQuickToggles off: %v", err)
+	}
+	if tRes2.Toggles.TUNEnabled {
+		t.Fatalf("expected TUN off, got %+v", tRes2.Toggles)
+	}
 }

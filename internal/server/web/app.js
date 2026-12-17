@@ -60,7 +60,7 @@ function escapeHtml(str = "") {
 }
 
 async function refreshAll() {
-  await Promise.all([loadStatus(), loadProfiles(), loadBackups(), loadOverride()]);
+  await Promise.all([loadStatus(), loadProfiles(), loadBackups(), loadOverride(), loadToggles()]);
 }
 
 async function loadStatus() {
@@ -178,6 +178,42 @@ async function loadOverride() {
     $("#override-editor").value = data.content || "";
   } catch (err) {
     toast(`Load override failed: ${err.message}`, "err");
+  }
+}
+
+async function loadToggles() {
+  try {
+    const t = await api("/api/toggles");
+    $("#toggle-tun").checked = Boolean(t.tun_enabled);
+    $("#toggle-lan").checked = Boolean(t.allow_lan);
+    $("#toggle-ipv6").checked = Boolean(t.ipv6);
+    $("#toggle-mode").value = t.mode || "rule";
+    $("#toggle-port").value = t.mixed_port || 7890;
+
+    const sp = t.system_proxy || {};
+    const spInput = $("#toggle-sysproxy");
+    spInput.disabled = !sp.supported;
+    spInput.checked = Boolean(sp.enabled);
+    $("#sysproxy-meta").textContent = sp.supported
+      ? (sp.service ? `(${sp.service})` : "")
+      : "(macOS only)";
+  } catch (err) {
+    toast(`Load toggles failed: ${err.message}`, "err");
+  }
+}
+
+async function patchToggle(patch, label) {
+  try {
+    const res = await api("/api/toggles", { method: "PUT", body: JSON.stringify(patch) });
+    if (res.applied) {
+      notifyApplyResult(res.applied, label);
+    } else {
+      toast(`${label} updated`);
+    }
+    await Promise.all([loadToggles(), loadOverride(), loadStatus()]);
+  } catch (err) {
+    toast(`${label} failed: ${err.message}`, "err");
+    loadToggles();
   }
 }
 
@@ -412,6 +448,21 @@ async function saveOverride(apply) {
 }
 $("#btn-save-override").addEventListener("click", () => saveOverride(false));
 $("#btn-save-apply-override").addEventListener("click", () => saveOverride(true));
+
+// Quick toggles handlers
+$("#toggle-tun").addEventListener("change", (e) => patchToggle({ tun_enabled: e.target.checked }, "TUN mode"));
+$("#toggle-sysproxy").addEventListener("change", (e) => patchToggle({ system_proxy: e.target.checked }, "System proxy"));
+$("#toggle-lan").addEventListener("change", (e) => patchToggle({ allow_lan: e.target.checked }, "Allow LAN"));
+$("#toggle-ipv6").addEventListener("change", (e) => patchToggle({ ipv6: e.target.checked }, "IPv6"));
+$("#toggle-mode").addEventListener("change", (e) => patchToggle({ mode: e.target.value }, "Proxy mode"));
+$("#btn-apply-port").addEventListener("click", () => {
+  const port = Number($("#toggle-port").value);
+  if (!port || port < 1 || port > 65535) {
+    toast("Port must be between 1 and 65535", "warn");
+    return;
+  }
+  patchToggle({ mixed_port: port }, "Mixed port");
+});
 
 // Backup actions
 $("#btn-rollback-latest").addEventListener("click", async () => {

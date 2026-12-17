@@ -58,6 +58,12 @@ miko service start|stop|restart   # Control Mihomo background service
 miko service status               # Check service state
 miko service logs                 # View recent Mihomo logs
 
+# Quick toggles (TUN / System Proxy)
+miko tun on                       # Enable TUN mode via override.yaml & hot-reload
+miko tun off                      # Disable TUN mode
+miko sysproxy on                  # Enable macOS system proxy (networksetup)
+miko sysproxy off                 # Disable macOS system proxy
+
 # Manage profiles
 miko add main https://example.com/config.yaml --use --interval 24
 miko add local-dev ./local.yaml
@@ -105,6 +111,8 @@ Commands:
   rollback [backup-id]                Restore latest or specific backup
   override [show | set <file> | clear]
                                       Manage local override.yaml merged on apply
+  tun [on | off | status]             Toggle Mihomo TUN mode via override.yaml
+  sysproxy [on | off | status]        Toggle macOS system proxy (networksetup)
   config [show | set <key> <value>]   View or edit miko settings
   core <install | install-ui>         Install/upgrade Mihomo binary or Zashboard WebUI
   service <install|uninstall|start|stop|restart|status|logs>

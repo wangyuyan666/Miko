@@ -97,6 +97,10 @@ func Run(args []string) error {
 		return cmdRollback(ctx, mgr, subArgs)
 	case "override":
 		return cmdOverride(ctx, mgr, subArgs)
+	case "tun":
+		return cmdTUN(ctx, mgr, subArgs)
+	case "sysproxy":
+		return cmdSysProxy(ctx, mgr, subArgs)
 	case "config":
 		return cmdConfig(mgr, subArgs)
 	case "core":
@@ -567,6 +571,76 @@ func cmdOverride(ctx context.Context, mgr *manager.Manager, args []string) error
 	}
 }
 
+func cmdTUN(ctx context.Context, mgr *manager.Manager, args []string) error {
+	if len(args) == 0 || args[0] == "status" {
+		t, err := mgr.GetQuickToggles()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("TUN mode: %s\n", onOff(t.TUNEnabled))
+		return nil
+	}
+	var val bool
+	switch strings.ToLower(args[0]) {
+	case "on", "true", "enable", "1":
+		val = true
+	case "off", "false", "disable", "0":
+		val = false
+	default:
+		return fmt.Errorf("usage: miko tun [on | off | status]")
+	}
+	res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{TUNEnabled: &val})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("TUN mode -> %s\n", onOff(res.Toggles.TUNEnabled))
+	if res.Applied != nil {
+		printApplyResult(*res.Applied)
+	}
+	return nil
+}
+
+func cmdSysProxy(ctx context.Context, mgr *manager.Manager, args []string) error {
+	if len(args) == 0 || args[0] == "status" {
+		t, err := mgr.GetQuickToggles()
+		if err != nil {
+			return err
+		}
+		if !t.SystemProxy.Supported {
+			fmt.Println("System proxy: unsupported on this OS")
+			return nil
+		}
+		fmt.Printf("System proxy (%s): %s", t.SystemProxy.Service, onOff(t.SystemProxy.Enabled))
+		if t.SystemProxy.Enabled && t.SystemProxy.Host != "" {
+			fmt.Printf(" (%s:%d)", t.SystemProxy.Host, t.SystemProxy.Port)
+		}
+		fmt.Println()
+		return nil
+	}
+	var val bool
+	switch strings.ToLower(args[0]) {
+	case "on", "true", "enable", "1":
+		val = true
+	case "off", "false", "disable", "0":
+		val = false
+	default:
+		return fmt.Errorf("usage: miko sysproxy [on | off | status]")
+	}
+	res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{SystemProxy: &val})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("System proxy (%s) -> %s\n", res.Toggles.SystemProxy.Service, onOff(res.Toggles.SystemProxy.Enabled))
+	return nil
+}
+
+func onOff(b bool) string {
+	if b {
+		return "ON"
+	}
+	return "OFF"
+}
+
 func cmdConfig(mgr *manager.Manager, args []string) error {
 	sub := "show"
 	if len(args) > 0 {
@@ -935,6 +1009,8 @@ Commands:
   rollback [backup-id]                Restore latest or specific backup
   override [show | set <file> | clear]
                                       Manage local override.yaml merged on apply
+  tun [on | off | status]             Toggle Mihomo TUN mode via override.yaml
+  sysproxy [on | off | status]        Toggle macOS system proxy (networksetup)
   config [show | set <key> <value>]   View or edit miko settings
   core <install | install-ui>         Install/upgrade Mihomo binary or Zashboard WebUI
   service <install|uninstall|start|stop|restart|status|logs>

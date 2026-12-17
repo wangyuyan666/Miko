@@ -89,6 +89,9 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("GET /api/override", s.handleGetOverride)
 	s.mux.HandleFunc("PUT /api/override", s.handleSaveOverride)
 
+	s.mux.HandleFunc("GET /api/toggles", s.handleGetToggles)
+	s.mux.HandleFunc("PUT /api/toggles", s.handlePutToggles)
+
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
 
@@ -274,6 +277,29 @@ func (s *Server) handleSaveOverride(w http.ResponseWriter, r *http.Request) {
 		"saved":   true,
 		"applied": applied,
 	})
+}
+
+func (s *Server) handleGetToggles(w http.ResponseWriter, r *http.Request) {
+	toggles, err := s.mgr.GetQuickToggles()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toggles)
+}
+
+func (s *Server) handlePutToggles(w http.ResponseWriter, r *http.Request) {
+	var patch manager.TogglePatch
+	if err := decodeJSON(r, &patch); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.mgr.ApplyQuickToggles(r.Context(), patch)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {

@@ -45,15 +45,85 @@
       <section id="tab-override" class="panel">
         <div class="panel-header">
           <div>
-            <h2>Local Override (override.yaml)</h2>
-            <p class="muted">Deep-merged on top of any profile before validation &amp; apply. Ideal for keeping local external-controller, secret, external-ui, or tun settings.</p>
+            <h2>Quick Toggles &amp; Local Overrides</h2>
+            <p class="muted">Toggle common modes without writing YAML, or edit raw <code>override.yaml</code> below.</p>
           </div>
           <div class="row-gap">
-            <button id="btn-save-override" class="btn btn-ghost">Save Only</button>
+            <button id="btn-save-override" class="btn btn-ghost">Save YAML</button>
             <button id="btn-save-apply-override" class="btn btn-primary">Save &amp; Apply</button>
           </div>
         </div>
-        <textarea id="override-editor" class="code-editor" spellcheck="false" placeholder="# Example:&#10;external-controller: 127.0.0.1:9090&#10;external-ui: ui&#10;tun:&#10;  enable: true"></textarea>
+
+        <div class="toggles-grid">
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">TUN Mode</div>
+              <div class="muted">Transparent proxy via virtual NIC (requires root service)</div>
+            </div>
+            <label class="switch">
+              <input id="toggle-tun" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-card" id="card-sysproxy">
+            <div>
+              <div class="toggle-title">System Proxy <span id="sysproxy-meta" class="muted"></span></div>
+              <div class="muted">macOS HTTP/HTTPS/SOCKS proxy via networksetup</div>
+            </div>
+            <label class="switch">
+              <input id="toggle-sysproxy" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">Allow LAN</div>
+              <div class="muted">Accept proxy connections from local network devices</div>
+            </div>
+            <label class="switch">
+              <input id="toggle-lan" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">IPv6</div>
+              <div class="muted">Enable IPv6 support in Mihomo</div>
+            </div>
+            <label class="switch">
+              <input id="toggle-ipv6" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">Proxy Mode</div>
+              <div class="muted">Default routing mode</div>
+            </div>
+            <select id="toggle-mode">
+              <option value="rule">rule</option>
+              <option value="global">global</option>
+              <option value="direct">direct</option>
+            </select>
+          </div>
+
+          <div class="toggle-card">
+            <div>
+              <div class="toggle-title">Mixed Port</div>
+              <div class="muted">Local HTTP/SOCKS port</div>
+            </div>
+            <div class="row-gap">
+              <input id="toggle-port" type="number" min="1" max="65535" style="width:92px;" />
+              <button id="btn-apply-port" class="btn btn-sm btn-ghost">Apply</button>
+            </div>
+          </div>
+        </div>
+
+        <textarea id="override-editor" class="code-editor" spellcheck="false" placeholder="# Raw override.yaml (deep-merged on apply):&#10;external-controller: 127.0.0.1:9090&#10;external-ui: ui"></textarea>
       </section>
 
       <!-- Backups Tab -->
