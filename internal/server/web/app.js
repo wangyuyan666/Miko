@@ -75,7 +75,7 @@ async function loadStatus() {
       badge.className = "badge badge-err";
       badge.textContent = "Mihomo offline";
     }
-    $("#active-badge").textContent = `Active: ${st.active_profile || "none"}`;
+    $("#active-badge").textContent = `Profile: ${st.active_profile || "none"}`;
     $("#target-path-hint").textContent = `Target: ${st.target_config}`;
     $("#data-dir-hint").textContent = `Data Dir: ${st.data_dir}`;
     $("#webui-link").href = st.webui_url || "#";

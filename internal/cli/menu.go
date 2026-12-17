@@ -25,38 +25,50 @@ func runInteractiveMenu(ctx context.Context, mgr *manager.Manager) error {
 			return err
 		}
 
-		mihomoState := "offline"
+		mihomoStatus := dotStatus(false, "offline")
 		if st.MihomoOnline {
-			mihomoState = fmt.Sprintf("online (%s)", st.MihomoVersion)
+			mihomoStatus = dotStatus(true, "online "+cDim("("+st.MihomoVersion+")"))
 		}
 		svc := service.GetStatus(st.Settings)
-		svcState := "not installed"
+		svcStatus := dotStatus(false, "not installed")
 		if svc.Installed {
 			if svc.Running {
-				svcState = fmt.Sprintf("running (%s)", svc.Mode)
+				svcStatus = dotStatus(true, "running "+cDim("("+svc.Mode+")"))
 			} else {
-				svcState = fmt.Sprintf("stopped (%s)", svc.Mode)
+				svcStatus = cYellow("● ") + "stopped " + cDim("("+svc.Mode+")")
 			}
 		}
 		active := st.ActiveProfile
 		if active == "" {
-			active = "none"
+			active = cDim("none")
+		} else {
+			active = cCyan(active)
 		}
 
-		fmt.Printf("\n================================================\n")
-		fmt.Printf("  miko %s  |  Mihomo: %s\n", Version, mihomoState)
-		fmt.Printf("  Service: %s  |  Active: %s\n", svcState, active)
-		fmt.Printf("================================================\n")
-		fmt.Println("  1. Start Mihomo      (1-step setup: core + WebUI + config + start)")
-		fmt.Println("  2. Stop / Restart    (restart / hot-reload / stop)")
-		fmt.Println("  3. Profiles          (add / switch / update / replace / rollback)")
-		fmt.Println("  4. Web UI            (launch miko Web panel)")
-		fmt.Println("  5. Settings          (overrides / paths / logs / upgrade core)")
-		fmt.Println("  6. Update / Uninstall")
-		fmt.Println("  0. Exit")
-		fmt.Println("------------------------------------------------")
+		toggles, _ := mgr.GetQuickToggles()
+		tunBadge := badgeOnOff(toggles.TUNEnabled)
+		spBadge := cDim("n/a")
+		if toggles.SystemProxy.Supported {
+			spBadge = badgeOnOff(toggles.SystemProxy.Enabled)
+		}
 
-		choice, ok := promptLine(reader, "Select an option [0-6]: ")
+		printBox(62, []string{
+			fmt.Sprintf("%s %s   %s %s", cCyanB("miko"), cDim(Version), cDim("Mihomo:"), mihomoStatus),
+			fmt.Sprintf("%s %s   %s %s", cDim("Service:"), svcStatus, cDim("Profile:"), active),
+			fmt.Sprintf("%s %s   %s %s   %s %s", cDim("TUN:"), tunBadge, cDim("SysProxy:"), spBadge, cDim("Mode:"), cBold(toggles.Mode)),
+		})
+		fmt.Println()
+		printMenuItem("1", "Start Mihomo", "1-step setup: core + WebUI + config + start")
+		printMenuItem("2", "Stop / Restart", "restart / hot-reload / stop")
+		printMenuItem("3", "Profiles", "add / switch / sync / replace / rollback")
+		printMenuItem("4", "Web UI", "launch miko Web panel")
+		printMenuItem("5", "Settings", "toggles / overrides / paths / logs / core")
+		printMenuItem("6", "Update / Uninstall", "update or remove miko")
+		printMenuItem("0", "Exit", "")
+		fmt.Println()
+		printDivider(62)
+
+		choice, ok := promptLine(reader, cCyanB("› ")+"Select [0-6]: ")
 		if !ok {
 			fmt.Println()
 			return nil
@@ -92,7 +104,7 @@ func runInteractiveMenu(ctx context.Context, mgr *manager.Manager) error {
 		}
 
 		if actionErr != nil {
-			fmt.Printf("\n[Error] %v\n", actionErr)
+			printErr(actionErr)
 		}
 	}
 }
@@ -128,12 +140,13 @@ func menuSmartStart(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) 
 }
 
 func menuStopRestartSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) error {
-	fmt.Println("\n--- Stop / Restart Mihomo ---")
-	fmt.Println("  1. Restart Mihomo service")
-	fmt.Println("  2. Hot-reload config (API)")
-	fmt.Println("  3. Stop Mihomo service")
-	fmt.Println("  0. Back")
-	choice, ok := promptLine(r, "Select an option [0-3]: ")
+	printSubHeader("Stop / Restart Mihomo", "")
+	printMenuItem("1", "Restart service", "restart background Mihomo service")
+	printMenuItem("2", "Hot-reload config", "reload config via REST API")
+	printMenuItem("3", "Stop service", "stop background Mihomo service")
+	printMenuItem("0", "Back", "")
+	printDivider(58)
+	choice, ok := promptLine(r, cCyanB("› ")+"Select [0-3]: ")
 	if !ok || choice == "" || choice == "0" {
 		return nil
 	}
@@ -159,18 +172,18 @@ func menuProfileSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Read
 			active = "none"
 		}
 
-		fmt.Printf("\n--- Profiles (Active: %s | Total: %d) ---\n", active, len(profiles))
-		fmt.Println("  1. Add profile (remote URL or local file)")
-		fmt.Println("  2. Switch profile (use)")
-		fmt.Println("  3. Update profile (active / specific / all remote)")
-		fmt.Println("  4. Replace profile (source or file)")
-		fmt.Println("  5. List profiles")
-		fmt.Println("  6. Remove profile")
-		fmt.Println("  7. Rollback config (restore from backup)")
-		fmt.Println("  0. Back to main menu")
-		fmt.Println("------------------------------------------------")
+		printSubHeader("Profiles", fmt.Sprintf("Profile: %s · Total: %d", active, len(profiles)))
+		printMenuItem("1", "Add profile", "remote URL or local YAML file")
+		printMenuItem("2", "Switch profile", "activate a stored profile")
+		printMenuItem("3", "Sync profile", "refresh active / specific / all remote")
+		printMenuItem("4", "Replace profile", "change source URL or file")
+		printMenuItem("5", "List profiles", "view all stored profiles")
+		printMenuItem("6", "Remove profile", "delete a stored profile")
+		printMenuItem("7", "Rollback config", "restore from automatic backup")
+		printMenuItem("0", "Back", "")
+		printDivider(58)
 
-		choice, ok := promptLine(r, "Select an option [0-7]: ")
+		choice, ok := promptLine(r, cCyanB("› ")+"Select [0-7]: ")
 		if !ok || choice == "0" || choice == "b" || choice == "back" {
 			return nil
 		}
@@ -199,25 +212,25 @@ func menuProfileSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Read
 		}
 
 		if actionErr != nil {
-			fmt.Printf("\n[Error] %v\n", actionErr)
+			printErr(actionErr)
 		}
 	}
 }
 
 func menuSettingsSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) error {
 	for {
-		fmt.Println("\n--- Settings & Advanced ---")
-		fmt.Println("  1. Quick toggles & overrides (TUN / System Proxy / LAN / Mode)")
-		fmt.Println("  2. miko settings (paths / API / secret / proxy)")
-		fmt.Println("  3. Show full status")
-		fmt.Println("  4. View Mihomo logs")
-		fmt.Println("  5. Upgrade Mihomo core binary")
-		fmt.Println("  6. Upgrade Zashboard WebUI")
-		fmt.Println("  7. Uninstall Mihomo system service")
-		fmt.Println("  0. Back to main menu")
-		fmt.Println("------------------------------------------------")
+		printSubHeader("Settings & Advanced", "")
+		printMenuItem("1", "Quick toggles & overrides", "TUN / System Proxy / LAN / IPv6 / Mode")
+		printMenuItem("2", "miko settings", "paths / API / secret / proxy")
+		printMenuItem("3", "Show full status", "inspect miko & Mihomo state")
+		printMenuItem("4", "View Mihomo logs", "tail recent service logs")
+		printMenuItem("5", "Upgrade Mihomo core", "download latest official binary")
+		printMenuItem("6", "Upgrade Zashboard UI", "download latest WebUI assets")
+		printMenuItem("7", "Uninstall service", "remove launchd / systemd service")
+		printMenuItem("0", "Back", "")
+		printDivider(58)
 
-		choice, ok := promptLine(r, "Select an option [0-7]: ")
+		choice, ok := promptLine(r, cCyanB("› ")+"Select [0-7]: ")
 		if !ok || choice == "0" || choice == "b" || choice == "back" {
 			return nil
 		}
@@ -261,17 +274,18 @@ func menuSettingsSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Rea
 		}
 
 		if actionErr != nil {
-			fmt.Printf("\n[Error] %v\n", actionErr)
+			printErr(actionErr)
 		}
 	}
 }
 
 func menuUpdateUninstallSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) (bool, error) {
-	fmt.Println("\n--- Update / Uninstall ---")
-	fmt.Println("  1. Update miko")
-	fmt.Println("  2. Uninstall miko")
-	fmt.Println("  0. Back")
-	choice, ok := promptLine(r, "Select an option [0-2]: ")
+	printSubHeader("Update / Uninstall", "")
+	printMenuItem("1", "Update", "update miko from GitHub Releases")
+	printMenuItem("2", "Uninstall", "remove miko binary (and optional data)")
+	printMenuItem("0", "Back", "")
+	printDivider(58)
+	choice, ok := promptLine(r, cCyanB("› ")+"Select [0-2]: ")
 	if !ok || choice == "" || choice == "0" {
 		return false, nil
 	}
@@ -500,28 +514,28 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 		if err != nil {
 			return err
 		}
-		spLabel := "unsupported"
+		spLabel := cDim("unsupported")
 		if t.SystemProxy.Supported {
-			spLabel = onOff(t.SystemProxy.Enabled)
+			spLabel = badgeOnOff(t.SystemProxy.Enabled)
 			if t.SystemProxy.Service != "" {
-				spLabel += " (" + t.SystemProxy.Service + ")"
+				spLabel += " " + cDim("("+t.SystemProxy.Service+")")
 			}
 		}
 
-		fmt.Println("\n--- Quick Toggles & Overrides ---")
-		fmt.Printf("  1. TUN mode          [%s]\n", onOff(t.TUNEnabled))
-		fmt.Printf("  2. System proxy      [%s]\n", spLabel)
-		fmt.Printf("  3. Allow LAN         [%s]\n", onOff(t.AllowLAN))
-		fmt.Printf("  4. IPv6              [%s]\n", onOff(t.IPv6))
-		fmt.Printf("  5. Proxy mode        [%s]\n", t.Mode)
-		fmt.Printf("  6. Mixed port        [%d]\n", t.MixedPort)
-		fmt.Println("  7. Show raw override.yaml")
-		fmt.Println("  8. Import override.yaml from file")
-		fmt.Println("  9. Clear override.yaml")
-		fmt.Println("  0. Back")
-		fmt.Println("------------------------------------------------")
+		printSubHeader("Quick Toggles & Overrides", "")
+		printMenuItem("1", "TUN mode", badgeOnOff(t.TUNEnabled))
+		printMenuItem("2", "System proxy", spLabel)
+		printMenuItem("3", "Allow LAN", badgeOnOff(t.AllowLAN))
+		printMenuItem("4", "IPv6", badgeOnOff(t.IPv6))
+		printMenuItem("5", "Proxy mode", cCyan(t.Mode))
+		printMenuItem("6", "Mixed port", cCyan(strconv.Itoa(t.MixedPort)))
+		printMenuItem("7", "Show override.yaml", "print raw YAML")
+		printMenuItem("8", "Import override.yaml", "load from file")
+		printMenuItem("9", "Clear override.yaml", "reset to empty")
+		printMenuItem("0", "Back", "")
+		printDivider(58)
 
-		sub, ok := promptLine(r, "Select an option [0-9]: ")
+		sub, ok := promptLine(r, cCyanB("› ")+"Select [0-9]: ")
 		if !ok || sub == "" || sub == "0" {
 			return nil
 		}
@@ -612,7 +626,7 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 		}
 
 		if actionErr != nil {
-			fmt.Printf("\n[Error] %v\n", actionErr)
+			printErr(actionErr)
 		}
 	}
 }
