@@ -85,8 +85,8 @@ func Run(args []string) error {
 		return cmdList(mgr)
 	case "use":
 		return cmdUse(ctx, mgr, subArgs)
-	case "update":
-		return cmdUpdate(ctx, mgr, subArgs)
+	case "sync":
+		return cmdSync(ctx, mgr, subArgs)
 	case "replace":
 		return cmdReplace(ctx, mgr, subArgs)
 	case "rm", "remove":
@@ -105,7 +105,7 @@ func Run(args []string) error {
 		return cmdService(mgr, subArgs)
 	case "reload":
 		return cmdReload(ctx, mgr)
-	case "self-update":
+	case "update", "self-update":
 		return cmdSelfUpdate(ctx, mgr)
 	case "uninstall":
 		return cmdUninstall(mgr, subArgs)
@@ -374,9 +374,9 @@ func cmdUse(ctx context.Context, mgr *manager.Manager, args []string) error {
 	return nil
 }
 
-func cmdUpdate(ctx context.Context, mgr *manager.Manager, args []string) error {
-	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	all := fs.Bool("all", false, "update all remote profiles")
+func cmdSync(ctx context.Context, mgr *manager.Manager, args []string) error {
+	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
+	all := fs.Bool("all", false, "sync all remote profiles")
 	pos, err := parseFlagsMixed(fs, args)
 	if err != nil {
 		return err
@@ -928,7 +928,7 @@ Commands:
   add <name> <url|file> [--use]       Add a remote or local profile
   list (ls)                           List all profiles
   use <name>                          Apply profile (merge -> validate -> backup -> reload)
-  update [name | --all]               Update remote profile(s) or re-import local source
+  sync [name | --all]                 Sync remote profile(s) or re-import local source
   replace <name> <url|file> [--use]   Replace an existing profile's source/content
   rm <name> [--force]                 Remove a profile
   backups                             List config backups
@@ -942,7 +942,7 @@ Commands:
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--config <url|file>]
                                       Start embedded Web UI + auto-updater
-  self-update                         Update miko to the latest GitHub release
+  update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)
   version                             Show miko version

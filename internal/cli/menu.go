@@ -366,9 +366,9 @@ func menuUpdateProfile(ctx context.Context, mgr *manager.Manager, r *bufio.Reade
 	}
 	switch sub {
 	case "1":
-		return cmdUpdate(ctx, mgr, nil)
+		return cmdSync(ctx, mgr, nil)
 	case "2":
-		return cmdUpdate(ctx, mgr, []string{"--all"})
+		return cmdSync(ctx, mgr, []string{"--all"})
 	case "3":
 		_, profiles, err := mgr.ListProfiles()
 		if err != nil {
@@ -385,7 +385,7 @@ func menuUpdateProfile(ctx context.Context, mgr *manager.Manager, r *bufio.Reade
 		if !ok || sel == "" {
 			return nil
 		}
-		return cmdUpdate(ctx, mgr, []string{resolveProfileSelection(sel, profiles)})
+		return cmdSync(ctx, mgr, []string{resolveProfileSelection(sel, profiles)})
 	default:
 		return fmt.Errorf("invalid selection %q", sub)
 	}

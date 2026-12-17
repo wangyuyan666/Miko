@@ -63,8 +63,8 @@ miko add main https://example.com/config.yaml --use --interval 24
 miko add local-dev ./local.yaml
 miko list                         # List all profiles
 miko use main                     # Apply profile (merge override -> validate -> backup -> replace -> hot-reload)
-miko update                       # Update the active profile (fetch remote or re-read local source)
-miko update --all                 # Update all remote profiles
+miko sync                         # Sync the active profile (fetch remote or re-read local source)
+miko sync --all                   # Sync all remote profiles
 miko replace main <url-or-file>   # Replace an existing profile's source or content
 miko backups                      # List automatic backups
 miko rollback                     # Roll back to the latest backup
@@ -98,7 +98,7 @@ Commands:
   add <name> <url|file> [--use]       Add a remote or local profile
   list (ls)                           List all profiles
   use <name>                          Apply profile (merge -> validate -> backup -> reload)
-  update [name | --all]               Update remote profile(s) or re-import local source
+  sync [name | --all]                 Sync remote profile(s) or re-import local source
   replace <name> <url|file> [--use]   Replace an existing profile's source/content
   rm <name> [--force]                 Remove a profile
   backups                             List config backups
@@ -112,7 +112,7 @@ Commands:
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--config <url|file>]
                                       Start embedded Web UI + auto-updater
-  self-update                         Update miko to the latest GitHub release
+  update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)
   version                             Show miko version
