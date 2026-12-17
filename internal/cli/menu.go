@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/wangyuyan666/Miko/internal/manager"
+	"github.com/wangyuyan666/Miko/internal/service"
 	"github.com/wangyuyan666/Miko/internal/store"
 )
 
@@ -27,32 +29,39 @@ func runInteractiveMenu(ctx context.Context, mgr *manager.Manager) error {
 		if st.MihomoOnline {
 			mihomoState = fmt.Sprintf("online (%s)", st.MihomoVersion)
 		}
+		svc := service.GetStatus(st.Settings)
+		svcState := "not installed"
+		if svc.Installed {
+			if svc.Running {
+				svcState = fmt.Sprintf("running (%s)", svc.Mode)
+			} else {
+				svcState = fmt.Sprintf("stopped (%s)", svc.Mode)
+			}
+		}
 		active := st.ActiveProfile
 		if active == "" {
 			active = "none"
 		}
 
-		fmt.Printf("\n========================================\n")
-		fmt.Printf("  miko %s  |  Mihomo: %s\n", Version, mihomoState)
-		fmt.Printf("  Active: %s  |  Profiles: %d  |  Backups: %d\n", active, st.ProfileCount, st.BackupCount)
-		fmt.Printf("  Target: %s\n", st.TargetConfig)
-		fmt.Printf("========================================\n")
-		fmt.Println("  1. Add profile (remote URL or local file)")
-		fmt.Println("  2. Switch profile (use)")
-		fmt.Println("  3. Update profile (active / specific / all)")
-		fmt.Println("  4. Replace profile (source or file)")
-		fmt.Println("  5. List profiles")
-		fmt.Println("  6. Remove profile")
-		fmt.Println("  7. Rollback config (from backup)")
-		fmt.Println("  8. Manage override.yaml")
-		fmt.Println("  9. Configure settings")
-		fmt.Println(" 10. Hot-reload Mihomo")
-		fmt.Println(" 11. Start Web UI (miko serve)")
-		fmt.Println(" 12. Show full status")
+		fmt.Printf("\n================================================\n")
+		fmt.Printf("  miko %s  |  Mihomo API: %s\n", Version, mihomoState)
+		fmt.Printf("  Service: %s\n", svcState)
+		fmt.Printf("  Active:  %s  |  Profiles: %d  |  Backups: %d\n", active, st.ProfileCount, st.BackupCount)
+		fmt.Printf("  Target:  %s\n", st.TargetConfig)
+		fmt.Printf("================================================\n")
+		fmt.Println("  1. Profile management       (add / switch / update / replace / list / remove / rollback)")
+		fmt.Println("  2. Mihomo service & core    (start / stop / restart / install core & WebUI)")
+		fmt.Println("  3. Local config overrides   (merge custom Mihomo fields on apply)")
+		fmt.Println("  4. miko settings            (paths / API / secret / proxy)")
+		fmt.Println("  5. Hot-reload Mihomo")
+		fmt.Println("  6. Start Web UI             (miko serve)")
+		fmt.Println("  7. Show full status")
+		fmt.Println("  8. Update")
+		fmt.Println("  9. Uninstall")
 		fmt.Println("  0. Exit")
-		fmt.Println("----------------------------------------")
+		fmt.Println("------------------------------------------------")
 
-		choice, ok := promptLine(reader, "Select an option [0-12]: ")
+		choice, ok := promptLine(reader, "Select an option [0-9]: ")
 		if !ok {
 			fmt.Println()
 			return nil
@@ -64,29 +73,171 @@ func runInteractiveMenu(ctx context.Context, mgr *manager.Manager) error {
 			fmt.Println("Bye!")
 			return nil
 		case "1":
-			actionErr = menuAddProfile(ctx, mgr, reader)
+			actionErr = menuProfileSubmenu(ctx, mgr, reader)
 		case "2":
-			actionErr = menuSwitchProfile(ctx, mgr, reader)
+			actionErr = menuServiceSubmenu(ctx, mgr, reader)
 		case "3":
-			actionErr = menuUpdateProfile(ctx, mgr, reader)
+			actionErr = menuOverride(ctx, mgr, reader)
 		case "4":
-			actionErr = menuReplaceProfile(ctx, mgr, reader)
+			actionErr = menuSettings(mgr, reader)
+		case "5":
+			actionErr = cmdReload(ctx, mgr)
+		case "6":
+			actionErr = menuServe(mgr, reader)
+		case "7":
+			actionErr = cmdStatus(ctx, mgr)
+		case "8":
+			actionErr = cmdSelfUpdate(ctx, mgr)
+		case "9":
+			uninstalled, err := menuUninstall(mgr, reader)
+			if err != nil {
+				actionErr = err
+			} else if uninstalled {
+				return nil
+			}
+		case "":
+			continue
+		default:
+			fmt.Printf("Invalid option: %q\n", choice)
+			continue
+		}
+
+		if actionErr != nil {
+			fmt.Printf("\n[Error] %v\n", actionErr)
+		}
+	}
+}
+
+func menuProfileSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) error {
+	for {
+		active, profiles, err := mgr.ListProfiles()
+		if err != nil {
+			return err
+		}
+		if active == "" {
+			active = "none"
+		}
+
+		fmt.Printf("\n--- Profile Management (Active: %s | Total: %d) ---\n", active, len(profiles))
+		fmt.Println("  1. Add profile (remote URL or local file)")
+		fmt.Println("  2. Switch profile (use)")
+		fmt.Println("  3. Update profile (active / specific / all remote)")
+		fmt.Println("  4. Replace profile (source or file)")
+		fmt.Println("  5. List profiles")
+		fmt.Println("  6. Remove profile")
+		fmt.Println("  7. Rollback config (restore from backup)")
+		fmt.Println("  0. Back to main menu")
+		fmt.Println("------------------------------------------------")
+
+		choice, ok := promptLine(r, "Select an option [0-7]: ")
+		if !ok || choice == "0" || choice == "b" || choice == "back" {
+			return nil
+		}
+
+		var actionErr error
+		switch choice {
+		case "1":
+			actionErr = menuAddProfile(ctx, mgr, r)
+		case "2":
+			actionErr = menuSwitchProfile(ctx, mgr, r)
+		case "3":
+			actionErr = menuUpdateProfile(ctx, mgr, r)
+		case "4":
+			actionErr = menuReplaceProfile(ctx, mgr, r)
 		case "5":
 			actionErr = cmdList(mgr)
 		case "6":
-			actionErr = menuRemoveProfile(mgr, reader)
+			actionErr = menuRemoveProfile(mgr, r)
 		case "7":
-			actionErr = menuRollback(ctx, mgr, reader)
+			actionErr = menuRollback(ctx, mgr, r)
+		case "":
+			continue
+		default:
+			fmt.Printf("Invalid option: %q\n", choice)
+			continue
+		}
+
+		if actionErr != nil {
+			fmt.Printf("\n[Error] %v\n", actionErr)
+		}
+	}
+}
+
+func menuServiceSubmenu(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) error {
+	for {
+		cfg, err := mgr.GetSettings()
+		if err != nil {
+			return err
+		}
+		svc := service.GetStatus(cfg)
+		svcLabel := "not installed"
+		if svc.Installed {
+			if svc.Running {
+				svcLabel = fmt.Sprintf("running (%s)", svc.Mode)
+			} else {
+				svcLabel = fmt.Sprintf("stopped (%s)", svc.Mode)
+			}
+		}
+
+		fmt.Printf("\n--- Mihomo Service & Core (%s) ---\n", svcLabel)
+		fmt.Println("  1. Start Mihomo service")
+		fmt.Println("  2. Stop Mihomo service")
+		fmt.Println("  3. Restart Mihomo service")
+		fmt.Println("  4. Service status")
+		fmt.Println("  5. View recent logs")
+		fmt.Println("  6. Install / register system service (launchd / systemd)")
+		fmt.Println("  7. Uninstall system service")
+		fmt.Println("  8. Install / upgrade Mihomo core binary")
+		fmt.Println("  9. Install / upgrade Zashboard WebUI")
+		fmt.Println("  0. Back to main menu")
+		fmt.Println("------------------------------------------------")
+
+		choice, ok := promptLine(r, "Select an option [0-9]: ")
+		if !ok || choice == "0" || choice == "b" || choice == "back" {
+			return nil
+		}
+
+		var actionErr error
+		switch choice {
+		case "1":
+			actionErr = cmdService(mgr, []string{"start"})
+		case "2":
+			actionErr = cmdService(mgr, []string{"stop"})
+		case "3":
+			actionErr = cmdService(mgr, []string{"restart"})
+		case "4":
+			actionErr = cmdService(mgr, []string{"status"})
+		case "5":
+			actionErr = cmdService(mgr, []string{"logs", "-n", "40"})
+		case "6":
+			var args []string
+			args = append(args, "install")
+			if runtime.GOOS == "darwin" {
+				ans, ok := promptDefault(r, "Install as root LaunchDaemon (required for TUN mode)? [Y/n]", "Y")
+				if !ok {
+					continue
+				}
+				if !strings.EqualFold(ans, "n") && !strings.EqualFold(ans, "no") {
+					args = append(args, "--daemon")
+				}
+			}
+			actionErr = cmdService(mgr, args)
+		case "7":
+			confirm, ok := promptDefault(r, "Confirm uninstall Mihomo service? [y/N]", "N")
+			if !ok || (!strings.EqualFold(confirm, "y") && !strings.EqualFold(confirm, "yes")) {
+				fmt.Println("Cancelled.")
+				continue
+			}
+			actionErr = cmdService(mgr, []string{"uninstall"})
 		case "8":
-			actionErr = menuOverride(ctx, mgr, reader)
+			defPath := service.ResolveBinaryPath(cfg.MihomoBinary)
+			targetPath, ok := promptDefault(r, "Install path for mihomo binary", defPath)
+			if !ok {
+				continue
+			}
+			actionErr = cmdCore(ctx, mgr, []string{"install", "--path", targetPath})
 		case "9":
-			actionErr = menuSettings(mgr, reader)
-		case "10":
-			actionErr = cmdReload(ctx, mgr)
-		case "11":
-			actionErr = menuServe(mgr, reader)
-		case "12":
-			actionErr = cmdStatus(ctx, mgr)
+			actionErr = cmdCore(ctx, mgr, []string{"install-ui"})
 		case "":
 			continue
 		default:
@@ -387,6 +538,35 @@ func menuServe(mgr *manager.Manager, r *bufio.Reader) error {
 		return nil
 	}
 	return cmdServe(mgr, []string{"--addr", addr})
+}
+
+func menuUninstall(mgr *manager.Manager, r *bufio.Reader) (bool, error) {
+	confirm, ok := promptDefault(r, "Uninstall miko from this machine? [y/N]", "N")
+	if !ok || (!strings.EqualFold(confirm, "y") && !strings.EqualFold(confirm, "yes")) {
+		fmt.Println("Cancelled.")
+		return false, nil
+	}
+
+	var args []string
+	cfg, err := mgr.GetSettings()
+	if err == nil {
+		if st := service.GetStatus(cfg); st.Installed {
+			rmSvc, ok := promptDefault(r, fmt.Sprintf("Also stop & uninstall Mihomo service (%s)? [Y/n]", st.Mode), "Y")
+			if ok && (strings.EqualFold(rmSvc, "n") || strings.EqualFold(rmSvc, "no")) {
+				args = append(args, "--keep-service")
+			}
+		}
+	}
+
+	purgeStr, ok := promptDefault(r, fmt.Sprintf("Also delete all data in %s (profiles/backups/mihomo)? [y/N]", mgr.Store.Root), "N")
+	if ok && (strings.EqualFold(purgeStr, "y") || strings.EqualFold(purgeStr, "yes")) {
+		args = append(args, "--purge")
+	}
+
+	if err := cmdUninstall(mgr, args); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func resolveProfileSelection(input string, profiles []store.Profile) string {

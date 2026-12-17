@@ -31,13 +31,12 @@ func DefaultDataDir() string {
 	if err != nil {
 		return ".miko"
 	}
-	return filepath.Join(home, ".config", "miko")
+	return filepath.Join(home, ".miko")
 }
 
 // DefaultSettings returns sensible defaults for a local mihomo bare-core setup.
 func DefaultSettings() Settings {
-	home, _ := os.UserHomeDir()
-	workDir := filepath.Join(home, ".config", "mihomo")
+	workDir := filepath.Join(DefaultDataDir(), "mihomo")
 	return Settings{
 		MihomoBinary:    "mihomo",
 		WorkDir:         workDir,

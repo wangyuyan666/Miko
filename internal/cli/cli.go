@@ -15,6 +15,7 @@ import (
 	"github.com/wangyuyan666/Miko/internal/config"
 	"github.com/wangyuyan666/Miko/internal/manager"
 	"github.com/wangyuyan666/Miko/internal/server"
+	"github.com/wangyuyan666/Miko/internal/service"
 )
 
 var Version = "0.1.0"
@@ -96,8 +97,16 @@ func Run(args []string) error {
 		return cmdOverride(ctx, mgr, subArgs)
 	case "config":
 		return cmdConfig(mgr, subArgs)
+	case "core":
+		return cmdCore(ctx, mgr, subArgs)
+	case "service":
+		return cmdService(mgr, subArgs)
 	case "reload":
 		return cmdReload(ctx, mgr)
+	case "self-update":
+		return cmdSelfUpdate(ctx, mgr)
+	case "uninstall":
+		return cmdUninstall(mgr, subArgs)
 	case "serve":
 		return cmdServe(mgr, subArgs)
 	default:
@@ -136,12 +145,22 @@ func cmdStatus(ctx context.Context, mgr *manager.Manager) error {
 	if active == "" {
 		active = "(none)"
 	}
+	svc := service.GetStatus(st.Settings)
+	svcDesc := "not installed"
+	if svc.Installed {
+		state := "stopped"
+		if svc.Running {
+			state = "running"
+		}
+		svcDesc = fmt.Sprintf("%s (%s, %s)", state, svc.Mode, svc.UnitPath)
+	}
 	fmt.Printf("Data Dir:       %s\n", st.DataDir)
 	fmt.Printf("Active Profile: %s\n", active)
 	fmt.Printf("Profiles:       %d\n", st.ProfileCount)
 	fmt.Printf("Backups:        %d\n", st.BackupCount)
 	fmt.Printf("Target Config:  %s (exists=%v)\n", st.TargetConfig, st.TargetExists)
-	fmt.Printf("Mihomo Status:  %s\n", mihomoState)
+	fmt.Printf("Mihomo Service: %s\n", svcDesc)
+	fmt.Printf("Mihomo API:     %s\n", mihomoState)
 	fmt.Printf("Mihomo WebUI:   %s\n", st.WebUIURL)
 	return nil
 }
@@ -476,11 +495,174 @@ func cmdConfig(mgr *manager.Manager, args []string) error {
 	}
 }
 
+func cmdCore(ctx context.Context, mgr *manager.Manager, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: miko core <install [--path <bin>] | install-ui>")
+	}
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "install":
+		fs := flag.NewFlagSet("core install", flag.ContinueOnError)
+		path := fs.String("path", service.ResolveBinaryPath(cfg.MihomoBinary), "target install path for mihomo binary")
+		if _, err := parseFlagsMixed(fs, args[1:]); err != nil {
+			return err
+		}
+		tag, installedPath, err := service.InstallCore(ctx, *path, cfg.ProxyURL)
+		if err != nil {
+			return err
+		}
+		if cfg.MihomoBinary != installedPath {
+			cfg.MihomoBinary = installedPath
+			_, _ = mgr.SaveSettings(cfg)
+		}
+		fmt.Printf("Installed Mihomo %s -> %s\n", tag, installedPath)
+		return nil
+	case "install-ui":
+		uiDir, err := service.InstallWebUI(ctx, cfg.WorkDir, cfg.ProxyURL)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed Zashboard WebUI -> %s\n", uiDir)
+		fmt.Printf("Tip: set `external-ui: ui` in your config or override.yaml to serve it at %s\n", cfg.WebUIURL)
+		return nil
+	default:
+		return fmt.Errorf("unknown core subcommand %q (expected: install, install-ui)", args[0])
+	}
+}
+
+func cmdService(mgr *manager.Manager, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: miko service <install [--daemon] | uninstall | start | stop | restart | status | logs>")
+	}
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "install":
+		fs := flag.NewFlagSet("service install", flag.ContinueOnError)
+		daemon := fs.Bool("daemon", false, "macOS: install as root LaunchDaemon (required for TUN mode)")
+		if _, err := parseFlagsMixed(fs, args[1:]); err != nil {
+			return err
+		}
+		st, err := service.Install(cfg, service.InstallOptions{Daemon: *daemon})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed & started Mihomo service (%s): %s\n", st.Mode, st.UnitPath)
+		return nil
+	case "uninstall":
+		if err := service.Uninstall(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Uninstalled Mihomo service.")
+		return nil
+	case "start":
+		if err := service.Start(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Started Mihomo service.")
+		return nil
+	case "stop":
+		if err := service.Stop(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Stopped Mihomo service.")
+		return nil
+	case "restart":
+		if err := service.Restart(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Restarted Mihomo service.")
+		return nil
+	case "status":
+		st := service.GetStatus(cfg)
+		if !st.Installed {
+			fmt.Println("Mihomo service: not installed (run `miko service install`)")
+			return nil
+		}
+		fmt.Printf("Mode:      %s\n", st.Mode)
+		fmt.Printf("Running:   %v (%s)\n", st.Running, st.Detail)
+		fmt.Printf("Unit:      %s\n", st.UnitPath)
+		fmt.Printf("Log:       %s\n", st.LogPath)
+		return nil
+	case "logs":
+		fs := flag.NewFlagSet("service logs", flag.ContinueOnError)
+		lines := fs.Int("n", 40, "number of log lines to display")
+		if _, err := parseFlagsMixed(fs, args[1:]); err != nil {
+			return err
+		}
+		out, err := service.TailLogs(cfg, *lines)
+		if err != nil {
+			return err
+		}
+		fmt.Print(out)
+		return nil
+	default:
+		return fmt.Errorf("unknown service subcommand %q", args[0])
+	}
+}
+
 func cmdReload(ctx context.Context, mgr *manager.Manager) error {
 	if err := mgr.ReloadMihomo(ctx); err != nil {
 		return err
 	}
 	fmt.Println("Mihomo hot-reloaded successfully.")
+	return nil
+}
+
+func cmdSelfUpdate(ctx context.Context, mgr *manager.Manager) error {
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		return err
+	}
+	tag, updated, err := service.SelfUpdateMiko(ctx, Version, cfg.ProxyURL)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		fmt.Printf("miko is already up to date (%s).\n", tag)
+		return nil
+	}
+	fmt.Printf("Updated miko to %s! Please re-run `miko` to use the new version.\n", tag)
+	return nil
+}
+
+func cmdUninstall(mgr *manager.Manager, args []string) error {
+	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	purge := fs.Bool("purge", false, "also remove miko data directory (~/.miko)")
+	keepService := fs.Bool("keep-service", false, "do not uninstall the Mihomo system service")
+	if _, err := parseFlagsMixed(fs, args); err != nil {
+		return err
+	}
+	cfg, err := mgr.GetSettings()
+	if err != nil {
+		return err
+	}
+	if !*keepService {
+		if st := service.GetStatus(cfg); st.Installed {
+			if err := service.Uninstall(cfg); err != nil {
+				fmt.Printf("[warn] failed to uninstall Mihomo service: %v\n", err)
+			} else {
+				fmt.Println("Uninstalled Mihomo system service.")
+			}
+		}
+	}
+	if *purge {
+		if err := os.RemoveAll(mgr.Store.Root); err != nil {
+			fmt.Printf("[warn] failed to remove data dir %s: %v\n", mgr.Store.Root, err)
+		} else {
+			fmt.Printf("Removed data directory %s\n", mgr.Store.Root)
+		}
+	}
+	removedBin, err := service.UninstallMikoBinary()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Removed miko binary %s\n", removedBin)
 	return nil
 }
 
@@ -612,9 +794,15 @@ Commands:
   override [show | set <file> | clear]
                                       Manage local override.yaml merged on apply
   config [show | set <key> <value>]   View or edit miko settings
+  core <install | install-ui>         Install/upgrade Mihomo binary or Zashboard WebUI
+  service <install|uninstall|start|stop|restart|status|logs>
+                                      Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--config <url|file>]
                                       Start embedded Web UI + auto-updater
+  self-update                         Update miko to the latest GitHub release
+  uninstall [--purge] [--keep-service]
+                                      Uninstall miko binary (and optionally service/data)
   version                             Show miko version
 `)
 }

@@ -43,12 +43,20 @@ miko serve --config ./config.yaml
 Afterwards, simply run `miko serve`, or manage everything from the CLI:
 
 ```bash
-# Configure Mihomo paths and API settings (defaults: ~/.config/mihomo/config.yaml & http://127.0.0.1:9090)
-miko config set target_config ~/.config/mihomo/config.yaml
+# Configure Mihomo paths and API settings (defaults: ~/.miko/mihomo/config.yaml & http://127.0.0.1:9090)
+miko config set target_config ~/.miko/mihomo/config.yaml
 miko config set api_url http://127.0.0.1:9090
 miko config set secret "your-secret"
 miko config set webui_url http://127.0.0.1:9090/ui
 miko config set proxy_url http://127.0.0.1:7890   # Optional: try proxy first when fetching remote configs, fallback to direct
+
+# Manage Mihomo core & system service (launchd / systemd)
+miko core install                 # Download/upgrade official Mihomo binary
+miko core install-ui              # Download/upgrade Zashboard WebUI into <work_dir>/ui
+miko service install --daemon     # Register & start Mihomo service (macOS --daemon for TUN)
+miko service start|stop|restart   # Control Mihomo background service
+miko service status               # Check service state
+miko service logs                 # View recent Mihomo logs
 
 # Manage profiles
 miko add main https://example.com/config.yaml --use --interval 24
@@ -97,9 +105,15 @@ Commands:
   override [show | set <file> | clear]
                                       Manage local override.yaml merged on apply
   config [show | set <key> <value>]   View or edit miko settings
+  core <install | install-ui>         Install/upgrade Mihomo binary or Zashboard WebUI
+  service <install|uninstall|start|stop|restart|status|logs>
+                                      Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
   serve [--addr 127.0.0.1:9099] [--config <url|file>]
                                       Start embedded Web UI + auto-updater
+  self-update                         Update miko to the latest GitHub release
+  uninstall [--purge] [--keep-service]
+                                      Uninstall miko binary (and optionally service/data)
   version                             Show miko version
 ```
 
