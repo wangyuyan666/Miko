@@ -867,7 +867,7 @@ func cmdUninstall(mgr *manager.Manager, args []string) error {
 		}
 	}
 	if *purge {
-		if err := os.RemoveAll(mgr.Store.Root); err != nil {
+		if err := service.RemoveDirWithSudoFallback(mgr.Store.Root); err != nil {
 			fmt.Printf("[warn] failed to remove data dir %s: %v\n", mgr.Store.Root, err)
 		} else {
 			fmt.Printf("Removed data directory %s\n", mgr.Store.Root)

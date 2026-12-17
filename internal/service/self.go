@@ -92,6 +92,15 @@ func SelfUpdateMiko(ctx context.Context, currentVersion, proxyURL string) (strin
 	return rel.TagName, true, nil
 }
 
+// RemoveDirWithSudoFallback removes dir, falling back to sudo rm -rf if root-owned files exist inside.
+func RemoveDirWithSudoFallback(dir string) error {
+	if err := os.RemoveAll(dir); err == nil {
+		return nil
+	}
+	fmt.Printf("Elevated permission required to remove %s (running sudo)...\n", dir)
+	return runCmd(true, "rm", "-rf", dir)
+}
+
 // UninstallMikoBinary removes the currently running miko executable.
 func UninstallMikoBinary() (string, error) {
 	execPath, err := os.Executable()

@@ -134,22 +134,29 @@ download_release() {
   return 1
 }
 
+TMP_DIR=""
+
+cleanup() {
+  if [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
 main() {
   detect_platform
-  local tmp_dir
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "$tmp_dir"' EXIT
+  TMP_DIR="$(mktemp -d)"
+  trap cleanup EXIT
 
   if [[ "$FROM_SOURCE" == "true" ]]; then
-    build_from_source "$tmp_dir"
+    build_from_source "$TMP_DIR"
   else
-    if ! download_release "$tmp_dir"; then
+    if ! download_release "$TMP_DIR"; then
       echo "Prebuilt release not found for ${OS}/${ARCH}; falling back to building from source..."
-      build_from_source "$tmp_dir"
+      build_from_source "$TMP_DIR"
     fi
   fi
 
-  install_binary "$tmp_dir/$BINARY"
+  install_binary "$TMP_DIR/$BINARY"
   echo "Installed $BINARY to $INSTALL_DIR/$BINARY"
 
   "$INSTALL_DIR/$BINARY" init
