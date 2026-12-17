@@ -46,3 +46,21 @@ tun:
 		}
 	}
 }
+
+func TestEnsureDefaults(t *testing.T) {
+	base := []byte("port: 7890\nexternal-controller: 0.0.0.0:9091\n")
+	out, err := EnsureDefaults(base, map[string]any{
+		"external-controller": "127.0.0.1:9090",
+		"external-ui":         "ui",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := string(out)
+	if !strings.Contains(s, "external-controller: 0.0.0.0:9091") {
+		t.Fatalf("expected existing external-controller preserved, got:\n%s", s)
+	}
+	if !strings.Contains(s, "external-ui: ui") {
+		t.Fatalf("expected missing external-ui added, got:\n%s", s)
+	}
+}

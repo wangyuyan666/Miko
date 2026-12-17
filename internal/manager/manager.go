@@ -689,6 +689,12 @@ func (m *Manager) applyLocked(ctx context.Context, cfg config.Settings, st *stor
 		return ApplyResult{}, fmt.Errorf("merge override: %w", err)
 	}
 
+	defaults := buildControllerDefaults(cfg)
+	merged, err = merge.EnsureDefaults(merged, defaults)
+	if err != nil {
+		return ApplyResult{}, fmt.Errorf("apply controller defaults: %w", err)
+	}
+
 	res, err := m.writeAndReloadLocked(ctx, cfg, name, merged)
 	if err != nil {
 		return ApplyResult{}, err
@@ -863,4 +869,19 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func buildControllerDefaults(cfg config.Settings) map[string]any {
+	defaults := map[string]any{}
+	if u, err := url.Parse(cfg.APIURL); err == nil && u.Host != "" {
+		defaults["external-controller"] = u.Host
+	}
+	if strings.TrimSpace(cfg.Secret) != "" {
+		defaults["secret"] = cfg.Secret
+	}
+	uiDir := filepath.Join(cfg.WorkDir, "ui")
+	if fi, err := os.Stat(uiDir); err == nil && fi.IsDir() {
+		defaults["external-ui"] = "ui"
+	}
+	return defaults
 }
