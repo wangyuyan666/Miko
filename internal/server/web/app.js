@@ -199,7 +199,7 @@ async function loadToggles() {
     const spInput = $("#toggle-sysproxy");
     spInput.disabled = !sp.supported;
     spInput.checked = Boolean(sp.enabled);
-    $("#sysproxy-meta").textContent = sp.supported ? "" : "(macOS only)";
+    $("#sysproxy-meta").textContent = sp.supported ? "" : "(macOS / Windows only)";
   } catch (err) {
     toast(`Load toggles failed: ${err.message}`, "err");
   }

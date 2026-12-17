@@ -40,6 +40,9 @@ func SelfUpdateMiko(ctx context.Context, currentVersion, proxyURL string) (strin
 	}
 
 	wantAsset := fmt.Sprintf("miko_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	if runtime.GOOS == "windows" {
+		wantAsset = fmt.Sprintf("miko_%s_%s.zip", runtime.GOOS, runtime.GOARCH)
+	}
 	var downloadURL string
 	for _, a := range rel.Assets {
 		if a.Name == wantAsset {
@@ -52,12 +55,17 @@ func SelfUpdateMiko(ctx context.Context, currentVersion, proxyURL string) (strin
 	}
 
 	fmt.Printf("Downloading %s (%s)...\n", wantAsset, rel.TagName)
-	tarGzBytes, err := fetchWithFallback(ctx, downloadURL, proxyURL)
+	archiveBytes, err := fetchWithFallback(ctx, downloadURL, proxyURL)
 	if err != nil {
 		return "", false, fmt.Errorf("download %s: %w", wantAsset, err)
 	}
 
-	binBytes, err := extractFileFromTarGz(tarGzBytes, "miko")
+	var binBytes []byte
+	if runtime.GOOS == "windows" {
+		binBytes, err = extractExeFromZip(archiveBytes)
+	} else {
+		binBytes, err = extractFileFromTarGz(archiveBytes, "miko")
+	}
 	if err != nil {
 		return "", false, err
 	}
@@ -97,6 +105,9 @@ func RemoveDirWithSudoFallback(dir string) error {
 	if err := os.RemoveAll(dir); err == nil {
 		return nil
 	}
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("failed to remove %s (some files may be in use; close running processes and retry)", dir)
+	}
 	fmt.Printf("Elevated permission required to remove %s (running sudo)...\n", dir)
 	return runCmd(true, "rm", "-rf", dir)
 }
@@ -109,6 +120,11 @@ func UninstallMikoBinary() (string, error) {
 	}
 	if resolved, err := filepath.EvalSymlinks(execPath); err == nil {
 		execPath = resolved
+	}
+	if runtime.GOOS == "windows" {
+		// Schedule self-deletion after process exits since Windows locks running .exe files.
+		_ = runCmd(false, "cmd", "/C", "start", "/B", "cmd", "/C", fmt.Sprintf(`ping 127.0.0.1 -n 2 > nul & del /F /Q "%s" "%s.old"`, execPath, execPath))
+		return execPath, nil
 	}
 	if err := os.Remove(execPath); err != nil {
 		fmt.Printf("Elevated permission required to remove %s (running sudo)...\n", execPath)

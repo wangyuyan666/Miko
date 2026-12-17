@@ -24,6 +24,7 @@ import (
 const (
 	darwinServiceLabel = "com.miko.mihomo"
 	linuxServiceName   = "miko-mihomo"
+	windowsTaskName    = "MikoMihomo"
 	mihomoReleaseAPI   = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
 	zashboardZipURL    = "https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip"
 )
@@ -46,9 +47,16 @@ type InstallOptions struct {
 // ResolveBinaryPath resolves where the mihomo binary lives (or should be installed).
 func ResolveBinaryPath(configured string) string {
 	configured = strings.TrimSpace(configured)
-	if configured == "" || configured == "mihomo" {
-		if p, err := exec.LookPath("mihomo"); err == nil {
+	if configured == "" || configured == "mihomo" || configured == "mihomo.exe" {
+		binName := "mihomo"
+		if runtime.GOOS == "windows" {
+			binName = "mihomo.exe"
+		}
+		if p, err := exec.LookPath(binName); err == nil {
 			return p
+		}
+		if runtime.GOOS == "windows" {
+			return filepath.Join(config.DefaultDataDir(), "bin", "mihomo.exe")
 		}
 		return "/usr/local/bin/mihomo"
 	}
@@ -57,8 +65,12 @@ func ResolveBinaryPath(configured string) string {
 
 // InstallCore downloads the latest official Mihomo release binary for the current OS/arch.
 func InstallCore(ctx context.Context, targetPath, proxyURL string) (string, string, error) {
-	if strings.TrimSpace(targetPath) == "" || targetPath == "mihomo" {
-		targetPath = "/usr/local/bin/mihomo"
+	if strings.TrimSpace(targetPath) == "" || targetPath == "mihomo" || targetPath == "mihomo.exe" {
+		if runtime.GOOS == "windows" {
+			targetPath = filepath.Join(config.DefaultDataDir(), "bin", "mihomo.exe")
+		} else {
+			targetPath = "/usr/local/bin/mihomo"
+		}
 	} else {
 		targetPath = config.ExpandPath(targetPath)
 	}
@@ -85,16 +97,10 @@ func InstallCore(ctx context.Context, targetPath, proxyURL string) (string, stri
 	}
 
 	fmt.Printf("Downloading %s (%s)...\n", assetName, rel.TagName)
-	gzBytes, err := fetchWithFallback(ctx, downloadURL, proxyURL)
+	archiveBytes, err := fetchWithFallback(ctx, downloadURL, proxyURL)
 	if err != nil {
 		return "", "", fmt.Errorf("download %s: %w", assetName, err)
 	}
-
-	gzr, err := gzip.NewReader(bytes.NewReader(gzBytes))
-	if err != nil {
-		return "", "", fmt.Errorf("decompress %s: %w", assetName, err)
-	}
-	defer gzr.Close()
 
 	tmpFile, err := os.CreateTemp("", "miko-mihomo-bin-*")
 	if err != nil {
@@ -103,10 +109,30 @@ func InstallCore(ctx context.Context, targetPath, proxyURL string) (string, stri
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
 
-	if _, err := io.Copy(tmpFile, gzr); err != nil {
-		_ = tmpFile.Close()
-		return "", "", fmt.Errorf("extract binary: %w", err)
+	if strings.HasSuffix(assetName, ".zip") {
+		binBytes, err := extractExeFromZip(archiveBytes)
+		if err != nil {
+			_ = tmpFile.Close()
+			return "", "", fmt.Errorf("extract %s: %w", assetName, err)
+		}
+		if _, err := tmpFile.Write(binBytes); err != nil {
+			_ = tmpFile.Close()
+			return "", "", fmt.Errorf("write binary: %w", err)
+		}
+	} else {
+		gzr, err := gzip.NewReader(bytes.NewReader(archiveBytes))
+		if err != nil {
+			_ = tmpFile.Close()
+			return "", "", fmt.Errorf("decompress %s: %w", assetName, err)
+		}
+		_, copyErr := io.Copy(tmpFile, gzr)
+		_ = gzr.Close()
+		if copyErr != nil {
+			_ = tmpFile.Close()
+			return "", "", fmt.Errorf("extract binary: %w", copyErr)
+		}
 	}
+
 	if err := tmpFile.Close(); err != nil {
 		return "", "", err
 	}
@@ -243,6 +269,24 @@ func GetStatus(cfg config.Settings) Status {
 			LogPath:   logPath,
 			Detail:    state,
 		}
+	case "windows":
+		vbsPath := filepath.Join(cfg.WorkDir, "run-mihomo.vbs")
+		if !windowsTaskExists(windowsTaskName) && !fileExists(vbsPath) {
+			return Status{Installed: false, Mode: "none", LogPath: logPath}
+		}
+		running := windowsProcessRunning("mihomo.exe")
+		detail := "stopped"
+		if running {
+			detail = "running"
+		}
+		return Status{
+			Installed: true,
+			Running:   running,
+			Mode:      "TaskScheduler",
+			UnitPath:  vbsPath,
+			LogPath:   logPath,
+			Detail:    detail,
+		}
 	default:
 		return Status{Installed: false, Mode: "unsupported", Detail: runtime.GOOS}
 	}
@@ -335,6 +379,25 @@ func Install(cfg config.Settings, opts InstallOptions) (Status, error) {
 		}
 		return GetStatus(cfg), nil
 
+	case "windows":
+		vbsPath := filepath.Join(cfg.WorkDir, "run-mihomo.vbs")
+		vbs := renderWindowsHiddenVBS(fmt.Sprintf(`"%s" -d "%s" -f "%s"`, binPath, cfg.WorkDir, cfg.TargetConfig), logPath)
+		if err := os.WriteFile(vbsPath, []byte(vbs), 0o644); err != nil {
+			return Status{}, err
+		}
+		tr := fmt.Sprintf(`wscript.exe "%s"`, vbsPath)
+		if err := runCmd(false, "schtasks", "/Create", "/F", "/TN", windowsTaskName, "/SC", "ONLOGON", "/RL", "HIGHEST", "/TR", tr); err != nil {
+			// Fallback without /RL HIGHEST if current user is not elevated.
+			if err2 := runCmd(false, "schtasks", "/Create", "/F", "/TN", windowsTaskName, "/SC", "ONLOGON", "/TR", tr); err2 != nil {
+				return Status{}, fmt.Errorf("register scheduled task: %w", err)
+			}
+		}
+		_ = runCmd(false, "taskkill", "/F", "/IM", "mihomo.exe")
+		if err := runCmd(false, "schtasks", "/Run", "/TN", windowsTaskName); err != nil {
+			_ = exec.Command("wscript.exe", vbsPath).Start()
+		}
+		return GetStatus(cfg), nil
+
 	default:
 		return Status{}, fmt.Errorf("service installation is not supported on %s", runtime.GOOS)
 	}
@@ -360,6 +423,11 @@ func Start(cfg config.Settings) error {
 		return nil
 	case "systemd":
 		return runCmd(os.Geteuid() != 0, "systemctl", "start", linuxServiceName)
+	case "TaskScheduler":
+		if err := runCmd(false, "schtasks", "/Run", "/TN", windowsTaskName); err != nil {
+			return exec.Command("wscript.exe", st.UnitPath).Start()
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported service mode %q", st.Mode)
 	}
@@ -385,6 +453,10 @@ func Stop(cfg config.Settings) error {
 		return nil
 	case "systemd":
 		return runCmd(os.Geteuid() != 0, "systemctl", "stop", linuxServiceName)
+	case "TaskScheduler":
+		_ = runCmd(false, "schtasks", "/End", "/TN", windowsTaskName)
+		_ = runCmd(false, "taskkill", "/F", "/IM", "mihomo.exe")
+		return nil
 	default:
 		return fmt.Errorf("unsupported service mode %q", st.Mode)
 	}
@@ -412,6 +484,9 @@ func Restart(cfg config.Settings) error {
 		return nil
 	case "systemd":
 		return runCmd(os.Geteuid() != 0, "systemctl", "restart", linuxServiceName)
+	case "TaskScheduler":
+		_ = Stop(cfg)
+		return Start(cfg)
 	default:
 		return fmt.Errorf("unsupported service mode %q", st.Mode)
 	}
@@ -436,6 +511,10 @@ func Uninstall(cfg config.Settings) error {
 			return err
 		}
 		return runCmd(needSudo, "systemctl", "daemon-reload")
+	case "TaskScheduler":
+		_ = runCmd(false, "schtasks", "/Delete", "/F", "/TN", windowsTaskName)
+		_ = os.Remove(st.UnitPath)
+		return nil
 	default:
 		return fmt.Errorf("unsupported service mode %q", st.Mode)
 	}
@@ -531,10 +610,14 @@ func selectMihomoAsset(assets []struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }, goos, goarch string) (string, string, error) {
 	prefix := fmt.Sprintf("mihomo-%s-%s-", goos, goarch)
+	ext := ".gz"
+	if goos == "windows" {
+		ext = ".zip"
+	}
 	// Prefer compatible / v1 builds on amd64, avoid go120/go122 legacy variants.
 	var candidates []struct{ name, url string }
 	for _, a := range assets {
-		if !strings.HasPrefix(a.Name, prefix) || !strings.HasSuffix(a.Name, ".gz") {
+		if !strings.HasPrefix(a.Name, prefix) || !strings.HasSuffix(a.Name, ext) {
 			continue
 		}
 		if strings.Contains(a.Name, "go120") || strings.Contains(a.Name, "go122") || strings.Contains(a.Name, "go123") {
@@ -551,6 +634,46 @@ func selectMihomoAsset(assets []struct {
 		}
 	}
 	return candidates[0].name, candidates[0].url, nil
+}
+
+func extractExeFromZip(data []byte) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(f.Name), ".exe") {
+			rc, err := f.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer rc.Close()
+			return io.ReadAll(io.LimitReader(rc, 100<<20))
+		}
+	}
+	return nil, errors.New("no .exe binary found in zip archive")
+}
+
+func renderWindowsHiddenVBS(command, logPath string) string {
+	// Wrap cmd.exe /C so stdout/stderr go to logPath with window style 0 (hidden).
+	escapedCmd := strings.ReplaceAll(command, `"`, `""`)
+	escapedLog := strings.ReplaceAll(logPath, `"`, `""`)
+	return fmt.Sprintf("Set WshShell = CreateObject(\"WScript.Shell\")\r\nWshShell.Run \"cmd.exe /c %s > \"\"%s\"\" 2>&1\", 0, False\r\n", escapedCmd, escapedLog)
+}
+
+func windowsTaskExists(taskName string) bool {
+	return exec.Command("schtasks", "/Query", "/TN", taskName).Run() == nil
+}
+
+func windowsProcessRunning(imageName string) bool {
+	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+imageName).CombinedOutput()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(out)), strings.ToLower(imageName))
 }
 
 func fetchWithFallback(ctx context.Context, rawURL, proxyURL string) ([]byte, error) {
@@ -595,10 +718,21 @@ func installFileWithSudoFallback(src, dst string, mode os.FileMode) error {
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, 0o755); err == nil {
 		if data, err := os.ReadFile(src); err == nil {
+			if runtime.GOOS == "windows" {
+				// Windows cannot overwrite a running executable directly; rename old binary first.
+				oldPath := dst + ".old"
+				_ = os.Remove(oldPath)
+				if fileExists(dst) {
+					_ = os.Rename(dst, oldPath)
+				}
+			}
 			if err := os.WriteFile(dst, data, mode); err == nil {
 				return nil
 			}
 		}
+	}
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("permission denied writing %s (try running terminal as Administrator)", dst)
 	}
 	fmt.Printf("Elevated permission required to write %s (running sudo)...\n", dst)
 	if err := runCmd(true, "mkdir", "-p", dir); err != nil {

@@ -2,11 +2,13 @@
 
 **miko** is a lightweight configuration manager for **Mihomo bare core + WebUI** setups — shipped as a single Go binary with an embedded Web UI and zero runtime dependencies.
 
-It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` / `systemd`, while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / macOS System Proxy / live state sync), local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
+It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` (macOS), `systemd` (Linux), or Task Scheduler (Windows), while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / macOS & Windows System Proxy / live state sync), local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
 
 ---
 
 ## One-Line Install
+
+**macOS / Linux:**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash
@@ -18,7 +20,13 @@ You can also pass a remote URL or local YAML file during installation to run one
 curl -fsSL https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.sh | bash -s -- --config https://example.com/config.yaml
 ```
 
-> Supports macOS (Apple Silicon / Intel) and Linux (amd64 / arm64). The installer downloads prebuilt binaries from GitHub Releases and automatically falls back to building from source if Go is available.
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/wangyuyan666/Miko/main/install.ps1 | iex
+```
+
+> Supports macOS (Apple Silicon / Intel), Linux (amd64 / arm64), and Windows (amd64 / arm64). The installers download prebuilt binaries from GitHub Releases and automatically fall back to building from source if Go is available.
 
 ---
 

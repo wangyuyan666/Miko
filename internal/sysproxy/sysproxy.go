@@ -28,11 +28,21 @@ var defaultBypassDomains = []string{
 	"::1",
 }
 
-// GetStatus returns the current system proxy state (macOS via networksetup).
+const windowsInternetSettingsKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`
+
+// GetStatus returns the current system proxy state (macOS via networksetup, Windows via registry).
 func GetStatus() Status {
-	if runtime.GOOS != "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
+		return getDarwinStatus()
+	case "windows":
+		return getWindowsStatus()
+	default:
 		return Status{Supported: false}
 	}
+}
+
+func getDarwinStatus() Status {
 	svc, err := activeDarwinService()
 	if err != nil {
 		return Status{Supported: true, Enabled: false}
@@ -63,17 +73,51 @@ func GetStatus() Status {
 	return st
 }
 
-// Enable turns on macOS HTTP, HTTPS, and SOCKS system proxy pointing to host:port.
-func Enable(host string, port int) (Status, error) {
-	if runtime.GOOS != "darwin" {
-		return Status{Supported: false}, fmt.Errorf("system proxy toggle is currently supported on macOS only")
+func getWindowsStatus() Status {
+	st := Status{Supported: true, Service: "Windows"}
+	out, err := exec.Command("reg", "query", windowsInternetSettingsKey, "/v", "ProxyEnable").CombinedOutput()
+	if err == nil {
+		lower := strings.ToLower(string(out))
+		st.Enabled = strings.Contains(lower, "0x1")
 	}
+	if srvOut, err := exec.Command("reg", "query", windowsInternetSettingsKey, "/v", "ProxyServer").CombinedOutput(); err == nil {
+		for _, line := range strings.Split(string(srvOut), "\n") {
+			if strings.Contains(line, "REG_SZ") {
+				fields := strings.Fields(line)
+				if len(fields) >= 3 {
+					hp := fields[len(fields)-1]
+					if idx := strings.LastIndex(hp, ":"); idx > 0 {
+						st.Host = hp[:idx]
+						if p, err := strconv.Atoi(hp[idx+1:]); err == nil {
+							st.Port = p
+						}
+					}
+				}
+			}
+		}
+	}
+	return st
+}
+
+// Enable turns on OS HTTP/HTTPS/SOCKS system proxy pointing to host:port.
+func Enable(host string, port int) (Status, error) {
 	if strings.TrimSpace(host) == "" {
 		host = "127.0.0.1"
 	}
 	if port <= 0 {
 		port = 7890
 	}
+	switch runtime.GOOS {
+	case "darwin":
+		return enableDarwin(host, port)
+	case "windows":
+		return enableWindows(host, port)
+	default:
+		return Status{Supported: false}, fmt.Errorf("system proxy toggle is supported on macOS and Windows only")
+	}
+}
+
+func enableDarwin(host string, port int) (Status, error) {
 	svc, err := activeDarwinService()
 	if err != nil {
 		return Status{Supported: true}, err
@@ -97,11 +141,35 @@ func Enable(host string, port int) (Status, error) {
 	return GetStatus(), nil
 }
 
-// Disable turns off macOS HTTP, HTTPS, and SOCKS system proxy.
-func Disable() (Status, error) {
-	if runtime.GOOS != "darwin" {
-		return Status{Supported: false}, fmt.Errorf("system proxy toggle is currently supported on macOS only")
+func enableWindows(host string, port int) (Status, error) {
+	addr := fmt.Sprintf("%s:%d", host, port)
+	override := "localhost;127.*;10.*;172.16.*;192.168.*;<local>"
+	cmds := [][]string{
+		{"add", windowsInternetSettingsKey, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f"},
+		{"add", windowsInternetSettingsKey, "/v", "ProxyServer", "/t", "REG_SZ", "/d", addr, "/f"},
+		{"add", windowsInternetSettingsKey, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", override, "/f"},
 	}
+	for _, args := range cmds {
+		if out, err := exec.Command("reg", args...).CombinedOutput(); err != nil {
+			return GetStatus(), fmt.Errorf("reg %s: %s", args[2], strings.TrimSpace(string(out)))
+		}
+	}
+	return GetStatus(), nil
+}
+
+// Disable turns off OS system proxy.
+func Disable() (Status, error) {
+	switch runtime.GOOS {
+	case "darwin":
+		return disableDarwin()
+	case "windows":
+		return disableWindows()
+	default:
+		return Status{Supported: false}, fmt.Errorf("system proxy toggle is supported on macOS and Windows only")
+	}
+}
+
+func disableDarwin() (Status, error) {
 	svc, err := activeDarwinService()
 	if err != nil {
 		return Status{Supported: true}, err
@@ -115,6 +183,13 @@ func Disable() (Status, error) {
 		if out, err := exec.Command("networksetup", args...).CombinedOutput(); err != nil {
 			return GetStatus(), fmt.Errorf("networksetup %s: %s", args[0], strings.TrimSpace(string(out)))
 		}
+	}
+	return GetStatus(), nil
+}
+
+func disableWindows() (Status, error) {
+	if out, err := exec.Command("reg", "add", windowsInternetSettingsKey, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "0", "/f").CombinedOutput(); err != nil {
+		return GetStatus(), fmt.Errorf("reg ProxyEnable: %s", strings.TrimSpace(string(out)))
 	}
 	return GetStatus(), nil
 }

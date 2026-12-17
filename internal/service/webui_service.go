@@ -14,6 +14,7 @@ import (
 const (
 	darwinWebUILabel = "com.miko.webui"
 	linuxWebUIName   = "miko-webui"
+	windowsWebUITask = "MikoWebUI"
 )
 
 // GetWebUIStatus inspects whether the miko Web UI background service is installed and running.
@@ -57,6 +58,24 @@ func GetWebUIStatus(dataDir string) Status {
 			UnitPath:  unitPath,
 			LogPath:   logPath,
 			Detail:    state,
+		}
+	case "windows":
+		vbsPath := filepath.Join(config.ExpandPath(dataDir), "run-miko-web.vbs")
+		if !windowsTaskExists(windowsWebUITask) && !fileExists(vbsPath) {
+			return Status{Installed: false, Mode: "none", LogPath: logPath}
+		}
+		running := windowsTaskRunning(windowsWebUITask)
+		detail := "stopped"
+		if running {
+			detail = "running"
+		}
+		return Status{
+			Installed: true,
+			Running:   running,
+			Mode:      "TaskScheduler",
+			UnitPath:  vbsPath,
+			LogPath:   logPath,
+			Detail:    detail,
 		}
 	default:
 		return Status{Installed: false, Mode: "unsupported", Detail: runtime.GOOS}
@@ -123,6 +142,19 @@ func InstallWebUIService(dataDir, listenAddr string) (Status, error) {
 		}
 		return GetWebUIStatus(dataDir), nil
 
+	case "windows":
+		vbsPath := filepath.Join(dataDir, "run-miko-web.vbs")
+		vbs := renderWindowsHiddenVBS(fmt.Sprintf(`"%s" --home "%s" serve --addr "%s"`, execPath, dataDir, listenAddr), logPath)
+		if err := os.WriteFile(vbsPath, []byte(vbs), 0o644); err != nil {
+			return Status{}, err
+		}
+		tr := fmt.Sprintf(`wscript.exe "%s"`, vbsPath)
+		if err := runCmd(false, "schtasks", "/Create", "/F", "/TN", windowsWebUITask, "/SC", "ONLOGON", "/TR", tr); err != nil {
+			return Status{}, fmt.Errorf("register Web UI scheduled task: %w", err)
+		}
+		_ = runCmd(false, "schtasks", "/Run", "/TN", windowsWebUITask)
+		return GetWebUIStatus(dataDir), nil
+
 	default:
 		return Status{}, fmt.Errorf("background Web UI service is not supported on %s", runtime.GOOS)
 	}
@@ -146,6 +178,11 @@ func UninstallWebUIService(dataDir string) error {
 			return err
 		}
 		return runCmd(needSudo, "systemctl", "daemon-reload")
+	case "TaskScheduler":
+		_ = runCmd(false, "schtasks", "/End", "/TN", windowsWebUITask)
+		_ = runCmd(false, "schtasks", "/Delete", "/F", "/TN", windowsWebUITask)
+		_ = os.Remove(st.UnitPath)
+		return nil
 	default:
 		return nil
 	}
@@ -158,9 +195,19 @@ func OpenInBrowser(rawURL string) error {
 		return exec.Command("open", rawURL).Start()
 	case "linux":
 		return exec.Command("xdg-open", rawURL).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL).Start()
 	default:
 		return fmt.Errorf("open browser not supported on %s (visit %s)", runtime.GOOS, rawURL)
 	}
+}
+
+func windowsTaskRunning(taskName string) bool {
+	out, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/FO", "LIST").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(out)), "running")
 }
 
 func renderDarwinWebUIPlist(mikoBin, dataDir, listenAddr, logPath string) string {

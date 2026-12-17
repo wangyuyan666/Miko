@@ -14,6 +14,7 @@ func TestSelectMihomoAsset(t *testing.T) {
 		{Name: "mihomo-darwin-arm64-v1.19.0.gz", BrowserDownloadURL: "https://example.com/arm64"},
 		{Name: "mihomo-linux-amd64-v3-v1.19.0.gz", BrowserDownloadURL: "https://example.com/v3"},
 		{Name: "mihomo-linux-amd64-compatible-v1.19.0.gz", BrowserDownloadURL: "https://example.com/compat"},
+		{Name: "mihomo-windows-amd64-compatible-v1.19.0.zip", BrowserDownloadURL: "https://example.com/win"},
 	}
 
 	name, url, err := selectMihomoAsset(assets, "darwin", "arm64")
@@ -30,6 +31,14 @@ func TestSelectMihomoAsset(t *testing.T) {
 	}
 	if name != "mihomo-linux-amd64-compatible-v1.19.0.gz" || url != "https://example.com/compat" {
 		t.Fatalf("unexpected linux/amd64 pick: %s %s", name, url)
+	}
+
+	name, url, err = selectMihomoAsset(assets, "windows", "amd64")
+	if err != nil {
+		t.Fatalf("windows/amd64: %v", err)
+	}
+	if name != "mihomo-windows-amd64-compatible-v1.19.0.zip" || url != "https://example.com/win" {
+		t.Fatalf("unexpected windows/amd64 pick: %s %s", name, url)
 	}
 }
 
