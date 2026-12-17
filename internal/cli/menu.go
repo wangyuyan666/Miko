@@ -694,11 +694,48 @@ func menuServe(mgr *manager.Manager, r *bufio.Reader) error {
 	if err != nil {
 		return err
 	}
-	addr, ok := promptDefault(r, "Web UI listen address (Ctrl+C to stop and return)", cfg.ListenAddr)
-	if !ok {
+	wst := service.GetWebUIStatus(mgr.Store.Root)
+	url := "http://" + cfg.ListenAddr
+	statusMeta := "stopped"
+	if wst.Running {
+		statusMeta = "running in background · " + url
+	}
+
+	printSubHeader("Miko Web UI", statusMeta)
+	printMenuItem("1", "Enable background service", "auto-start on login ("+url+")")
+	printMenuItem("2", "Open in browser", "open "+url)
+	printMenuItem("3", "Stop background service", "disable auto-start Web UI")
+	printMenuItem("4", "Run in foreground", "Ctrl+C to stop")
+	printMenuItem("0", "Back", "")
+	printDivider(58)
+
+	choice, ok := promptLine(r, cCyanB("› ")+"Select [0-4]: ")
+	if !ok || choice == "" || choice == "0" {
 		return nil
 	}
-	return cmdServe(mgr, []string{"--addr", addr})
+	switch choice {
+	case "1":
+		if err := cmdServe(mgr, []string{"--daemon", "--addr", cfg.ListenAddr}); err != nil {
+			return err
+		}
+		_ = service.OpenInBrowser(url)
+		return nil
+	case "2":
+		if !wst.Running {
+			fmt.Printf("Note: background Web UI is not running yet (choose option 1 to enable).\n")
+		}
+		return service.OpenInBrowser(url)
+	case "3":
+		return cmdServe(mgr, []string{"--stop"})
+	case "4":
+		addr, ok := promptDefault(r, "Web UI listen address (Ctrl+C to stop and return)", cfg.ListenAddr)
+		if !ok {
+			return nil
+		}
+		return cmdServe(mgr, []string{"--addr", addr})
+	default:
+		return fmt.Errorf("invalid option %q", choice)
+	}
 }
 
 func menuUninstall(mgr *manager.Manager, r *bufio.Reader) (bool, error) {

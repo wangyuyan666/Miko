@@ -864,6 +864,11 @@ func cmdUninstall(mgr *manager.Manager, args []string) error {
 				fmt.Printf("Disabled macOS system proxy (%s).\n", sp.Service)
 			}
 		}
+		if wst := service.GetWebUIStatus(mgr.Store.Root); wst.Installed {
+			if err := service.UninstallWebUIService(mgr.Store.Root); err == nil {
+				fmt.Println("Uninstalled Miko Web UI background service.")
+			}
+		}
 		if st := service.GetStatus(cfg); st.Installed {
 			if err := service.Uninstall(cfg); err != nil {
 				fmt.Printf("[warn] failed to uninstall Mihomo service: %v\n", err)
@@ -896,8 +901,18 @@ func cmdServe(mgr *manager.Manager, args []string) error {
 	addr := fs.String("addr", cfg.ListenAddr, "listen address for Web UI")
 	cfgSrc := fs.String("config", "", "optional remote URL or local YAML file to apply before starting")
 	profName := fs.String("name", "default", "profile name used with --config")
+	daemon := fs.Bool("daemon", false, "install and run Web UI as a background auto-start service")
+	stopDaemon := fs.Bool("stop", false, "stop and remove the background Web UI service")
 	if _, err := parseFlagsMixed(fs, args); err != nil {
 		return err
+	}
+
+	if *stopDaemon {
+		if err := service.UninstallWebUIService(mgr.Store.Root); err != nil {
+			return err
+		}
+		fmt.Println("Stopped & removed Miko Web UI background service.")
+		return nil
 	}
 
 	if strings.TrimSpace(*cfgSrc) != "" {
@@ -938,6 +953,15 @@ func cmdServe(mgr *manager.Manager, args []string) error {
 				printApplyResult(*applied)
 			}
 		}
+	}
+
+	if *daemon {
+		st, err := service.InstallWebUIService(mgr.Store.Root, *addr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Miko Web UI is now running in background (%s): http://%s\n", st.Mode, *addr)
+		return nil
 	}
 
 	srv, err := server.New(mgr, Version)
@@ -1022,8 +1046,8 @@ Commands:
   service <install|uninstall|start|stop|restart|status|logs>
                                       Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
-  serve [--addr 127.0.0.1:9099] [--config <url|file>]
-                                      Start embedded Web UI + auto-updater
+  serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
+                                      Start embedded Web UI (foreground or background service)
   update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)

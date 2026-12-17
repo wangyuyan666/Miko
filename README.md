@@ -36,8 +36,10 @@ Or do it in a single CLI command:
 # One-step setup & start Mihomo with a remote URL or local file
 miko start --config https://example.com/config.yaml
 
-# Launch miko's embedded Web management UI (http://127.0.0.1:9099)
-miko serve
+# Launch Miko's embedded Web management UI (http://127.0.0.1:9099)
+miko serve --daemon               # Run in background & auto-start on login
+miko serve --stop                 # Stop & remove background Web UI service
+miko serve                        # Or run in foreground
 ```
 
 Afterwards, simply run `miko serve`, or manage everything from the CLI:
@@ -132,8 +134,8 @@ Commands:
   service <install|uninstall|start|stop|restart|status|logs>
                                       Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
-  serve [--addr 127.0.0.1:9099] [--config <url|file>]
-                                      Start embedded Web UI + auto-updater
+  serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
+                                      Start embedded Web UI (foreground or background service)
   update                              Update miko to the latest GitHub release
   uninstall [--purge] [--keep-service]
                                       Uninstall miko binary (and optionally service/data)
