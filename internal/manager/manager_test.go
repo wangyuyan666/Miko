@@ -39,6 +39,7 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	mgr.SkipSystemHooks = true
 	cfg, err := mgr.GetSettings()
 	if err != nil {
 		t.Fatalf("GetSettings: %v", err)

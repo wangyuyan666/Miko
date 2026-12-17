@@ -119,6 +119,100 @@ func Disable() (Status, error) {
 	return GetStatus(), nil
 }
 
+// SetTUNDNS sets the active macOS physical network service(s) DNS to dnsIP (default 198.18.0.2)
+// so DNS queries route through Mihomo's TUN interface instead of leaking to the LAN router.
+func SetTUNDNS(dnsIP string) ([]string, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, nil
+	}
+	if strings.TrimSpace(dnsIP) == "" {
+		dnsIP = "198.18.0.2"
+	}
+	svcs, err := activeDarwinServices()
+	if err != nil {
+		return nil, err
+	}
+	var updated []string
+	for _, svc := range svcs {
+		if out, err := exec.Command("networksetup", "-setdnsservers", svc, dnsIP).CombinedOutput(); err != nil {
+			return updated, fmt.Errorf("set DNS on %s: %s", svc, strings.TrimSpace(string(out)))
+		}
+		updated = append(updated, svc)
+	}
+	return updated, nil
+}
+
+// ResetDNS restores macOS active physical network service(s) DNS back to DHCP ("empty").
+func ResetDNS() ([]string, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, nil
+	}
+	svcs, err := activeDarwinServices()
+	if err != nil {
+		return nil, err
+	}
+	var restored []string
+	for _, svc := range svcs {
+		if out, err := exec.Command("networksetup", "-setdnsservers", svc, "empty").CombinedOutput(); err != nil {
+			return restored, fmt.Errorf("reset DNS on %s: %s", svc, strings.TrimSpace(string(out)))
+		}
+		restored = append(restored, svc)
+	}
+	return restored, nil
+}
+
+func activeDarwinServices() ([]string, error) {
+	hwOut, err := exec.Command("networksetup", "-listnetworkserviceorder").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("list network services: %w", err)
+	}
+
+	type svcDev struct {
+		service string
+		device  string
+	}
+	var all []svcDev
+	var curSvc string
+	for _, line := range strings.Split(string(hwOut), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "(") && !strings.HasPrefix(trimmed, "(Hardware") {
+			if strings.HasPrefix(trimmed, "(*)") {
+				curSvc = ""
+				continue
+			}
+			if idx := strings.Index(trimmed, ") "); idx > 0 {
+				curSvc = strings.TrimSpace(trimmed[idx+2:])
+			}
+		} else if curSvc != "" && strings.Contains(trimmed, "Device: ") {
+			if idx := strings.Index(trimmed, "Device: "); idx >= 0 {
+				dev := strings.TrimSuffix(strings.TrimSpace(trimmed[idx+len("Device: "):]), ")")
+				all = append(all, svcDev{service: curSvc, device: dev})
+			}
+			curSvc = ""
+		}
+	}
+
+	var active []string
+	for _, item := range all {
+		if item.device == "" {
+			continue
+		}
+		out, err := exec.Command("ipconfig", "getifaddr", item.device).CombinedOutput()
+		if err == nil && strings.TrimSpace(string(out)) != "" {
+			active = append(active, item.service)
+		}
+	}
+	if len(active) > 0 {
+		return active, nil
+	}
+	// Fallback to single activeDarwinService if ipconfig returned nothing.
+	svc, err := activeDarwinService()
+	if err != nil {
+		return nil, err
+	}
+	return []string{svc}, nil
+}
+
 func activeDarwinService() (string, error) {
 	// Detect the default route interface (e.g. en0), then map it to a networksetup service name.
 	out, err := exec.Command("route", "-n", "get", "default").CombinedOutput()

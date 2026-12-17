@@ -21,9 +21,10 @@ import (
 
 // Manager orchestrates profile storage, merging, validation, backups, and mihomo hot-reload.
 type Manager struct {
-	Store  *store.Store
-	Mihomo *mihomo.Client
-	mu     sync.Mutex
+	Store           *store.Store
+	Mihomo          *mihomo.Client
+	SkipSystemHooks bool
+	mu              sync.Mutex
 }
 
 // New creates a Manager backed by dataDir.

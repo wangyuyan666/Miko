@@ -272,6 +272,12 @@ func smartStart(ctx context.Context, mgr *manager.Manager, cfgSrc, profName stri
 		fmt.Println("  [ok] Mihomo is up and running")
 	}
 
+	if t, err := mgr.GetQuickToggles(); err == nil && t.TUNEnabled {
+		if svcs, err := sysproxy.SetTUNDNS("198.18.0.2"); err == nil && len(svcs) > 0 {
+			fmt.Printf("  [ok] Set macOS DNS to 198.18.0.2 on %s\n", strings.Join(svcs, ", "))
+		}
+	}
+
 	fmt.Printf("\nReady! Mihomo WebUI: %s\n", cfg.WebUIURL)
 	return nil
 }
@@ -774,17 +780,28 @@ func cmdService(mgr *manager.Manager, args []string) error {
 		if err := service.Uninstall(cfg); err != nil {
 			return err
 		}
+		if svcs, err := sysproxy.ResetDNS(); err == nil && len(svcs) > 0 {
+			fmt.Printf("Restored macOS DNS (DHCP) on %s.\n", strings.Join(svcs, ", "))
+		}
 		fmt.Println("Uninstalled Mihomo service.")
 		return nil
 	case "start":
 		if err := service.Start(cfg); err != nil {
 			return err
 		}
+		if t, err := mgr.GetQuickToggles(); err == nil && t.TUNEnabled {
+			if svcs, err := sysproxy.SetTUNDNS("198.18.0.2"); err == nil && len(svcs) > 0 {
+				fmt.Printf("Set macOS DNS to 198.18.0.2 on %s.\n", strings.Join(svcs, ", "))
+			}
+		}
 		fmt.Println("Started Mihomo service.")
 		return nil
 	case "stop":
 		if err := service.Stop(cfg); err != nil {
 			return err
+		}
+		if svcs, err := sysproxy.ResetDNS(); err == nil && len(svcs) > 0 {
+			fmt.Printf("Restored macOS DNS (DHCP) on %s.\n", strings.Join(svcs, ", "))
 		}
 		fmt.Println("Stopped Mihomo service.")
 		return nil
@@ -863,6 +880,9 @@ func cmdUninstall(mgr *manager.Manager, args []string) error {
 			if _, err := sysproxy.Disable(); err == nil {
 				fmt.Printf("Disabled macOS system proxy (%s).\n", sp.Service)
 			}
+		}
+		if svcs, err := sysproxy.ResetDNS(); err == nil && len(svcs) > 0 {
+			fmt.Printf("Restored macOS DNS (DHCP) on %s.\n", strings.Join(svcs, ", "))
 		}
 		if wst := service.GetWebUIStatus(mgr.Store.Root); wst.Installed {
 			if err := service.UninstallWebUIService(mgr.Store.Root); err == nil {

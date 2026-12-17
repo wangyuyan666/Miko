@@ -136,7 +136,7 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 						tunMap["auto-detect-interface"] = true
 					}
 					if _, ok := tunMap["dns-hijack"]; !ok {
-						tunMap["dns-hijack"] = []string{"any:53"}
+						tunMap["dns-hijack"] = []string{"any:53", "tcp://any:53"}
 					}
 				}
 			}
@@ -213,7 +213,15 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 		m.mu.Unlock()
 	}
 
-	if patch.SystemProxy != nil {
+	if !m.SkipSystemHooks && patch.TUNEnabled != nil {
+		if *patch.TUNEnabled {
+			_, _ = sysproxy.SetTUNDNS("198.18.0.2")
+		} else {
+			_, _ = sysproxy.ResetDNS()
+		}
+	}
+
+	if !m.SkipSystemHooks && patch.SystemProxy != nil {
 		cur, _ := m.GetQuickToggles()
 		port := cur.MixedPort
 		if port <= 0 {
