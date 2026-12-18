@@ -291,7 +291,8 @@ func menuUpdateUninstallSubmenu(ctx context.Context, mgr *manager.Manager, r *bu
 	}
 	switch choice {
 	case "1":
-		return false, cmdSelfUpdate(ctx, mgr)
+		_, err := selfUpdate(ctx, mgr, true)
+		return false, err
 	case "2":
 		return menuUninstall(mgr, r)
 	default:

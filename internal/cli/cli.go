@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/wangyuyan666/Miko/internal/config"
 	"github.com/wangyuyan666/Miko/internal/manager"
@@ -744,6 +745,15 @@ func cmdCore(ctx context.Context, mgr *manager.Manager, args []string) error {
 			_, _ = mgr.SaveSettings(cfg)
 		}
 		fmt.Printf("Installed Mihomo %s -> %s\n", tag, installedPath)
+		if st := service.GetStatus(cfg); st.Installed && st.Running {
+			fmt.Println("Restarting Mihomo service to load new core...")
+			if err := service.Restart(cfg); err != nil {
+				fmt.Printf("  [warn] failed to restart Mihomo service: %v\n", err)
+			} else {
+				time.Sleep(600 * time.Millisecond)
+				fmt.Println("  [ok] Mihomo service restarted")
+			}
+		}
 		return nil
 	case "install-ui":
 		uiDir, err := service.InstallWebUI(ctx, cfg.WorkDir, cfg.ProxyURL)
@@ -864,20 +874,41 @@ func cmdScripts(mgr *manager.Manager) error {
 }
 
 func cmdSelfUpdate(ctx context.Context, mgr *manager.Manager) error {
+	_, err := selfUpdate(ctx, mgr, false)
+	return err
+}
+
+func selfUpdate(ctx context.Context, mgr *manager.Manager, inPlaceRestart bool) (bool, error) {
 	cfg, err := mgr.GetSettings()
 	if err != nil {
-		return err
+		return false, err
 	}
 	tag, updated, err := service.SelfUpdateMiko(ctx, Version, cfg.ProxyURL)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !updated {
 		fmt.Printf("miko is already up to date (%s).\n", tag)
-		return nil
+		return false, nil
 	}
-	fmt.Printf("Updated miko to %s! Please re-run `miko` to use the new version.\n", tag)
-	return nil
+	fmt.Printf("Updated miko to %s!\n", tag)
+	if wst := service.GetWebUIStatus(mgr.Store.Root); wst.Installed && wst.Running {
+		fmt.Println("Restarting Miko Web UI background service...")
+		if _, err := service.InstallWebUIService(mgr.Store.Root, cfg.ListenAddr); err != nil {
+			fmt.Printf("  [warn] failed to restart Web UI service: %v\n", err)
+		} else {
+			fmt.Println("  [ok] Miko Web UI service restarted")
+		}
+	}
+	if inPlaceRestart {
+		fmt.Println("Reloading miko...")
+		if err := reexecSelf(); err != nil {
+			fmt.Println("Please re-run `miko` to use the new version.")
+		}
+	} else {
+		fmt.Println("Run `miko version` to verify the new version.")
+	}
+	return true, nil
 }
 
 func cmdUninstall(mgr *manager.Manager, args []string) error {
