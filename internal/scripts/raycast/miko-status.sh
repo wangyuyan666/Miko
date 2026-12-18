@@ -3,7 +3,7 @@
 # Required parameters:
 # @raycast.schemaVersion 1
 # @raycast.title Mihomo Status
-# @raycast.mode compact
+# @raycast.mode silent
 
 # Optional parameters:
 # @raycast.icon 📊
@@ -15,6 +15,15 @@ PROF="$(echo "$STATUS" | /usr/bin/awk -F'Active Profile:[[:space:]]*' '/^Active 
 TUN="$(/usr/local/bin/miko tun status 2>&1 | /usr/bin/awk '{print $NF}')"
 SP="$(/usr/local/bin/miko sysproxy status 2>&1 | /usr/bin/awk '{print $NF}')"
 
-MSG="API: ${API:-unknown} | Profile: ${PROF:-none} | TUN: ${TUN:-?} | SysProxy: ${SP:-?}"
-echo "$MSG"
-/usr/bin/osascript -e "display notification \"$MSG\" with title \"Miko Status\""
+if echo "$API" | /usr/bin/grep -q "^online"; then
+  VER="$(echo "$API" | /usr/bin/sed -E 's/^online \(([^)]+)\).*/\1/')"
+  SUB="🟢 Online · ${VER}"
+else
+  SUB="🔴 Offline"
+fi
+
+if [ "$TUN" = "ON" ]; then TUN_ICON="🟢"; else TUN_ICON="⚪"; fi
+if [ "$SP" = "ON" ]; then SP_ICON="🟢"; else SP_ICON="⚪"; fi
+
+BODY="Profile: ${PROF:-none} · TUN ${TUN_ICON} · Proxy ${SP_ICON}"
+/usr/bin/osascript -e "display notification \"${BODY}\" with title \"Miko\" subtitle \"${SUB}\""
