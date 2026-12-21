@@ -190,6 +190,7 @@ async function loadToggles() {
     const t = await api("/api/toggles");
     $("#toggle-tun").checked = Boolean(t.tun_enabled);
     $("#toggle-tun-stack").value = t.tun_stack || "mips";
+    $("#toggle-tailscale").checked = Boolean(t.tailscale_bypass);
     $("#toggle-lan").checked = Boolean(t.allow_lan);
     $("#toggle-ipv6").checked = Boolean(t.ipv6);
     $("#toggle-mode").value = t.mode || "rule";
@@ -455,6 +456,7 @@ $("#btn-save-apply-override").addEventListener("click", () => saveOverride(true)
 // Quick toggles handlers
 $("#toggle-tun").addEventListener("change", (e) => patchToggle({ tun_enabled: e.target.checked }, "TUN mode"));
 $("#toggle-tun-stack").addEventListener("change", (e) => patchToggle({ tun_stack: e.target.value }, "TUN stack"));
+$("#toggle-tailscale").addEventListener("change", (e) => patchToggle({ tailscale_bypass: e.target.checked }, "Tailscale bypass"));
 $("#toggle-sysproxy").addEventListener("change", (e) => patchToggle({ system_proxy: e.target.checked }, "System proxy"));
 $("#toggle-lan").addEventListener("change", (e) => patchToggle({ allow_lan: e.target.checked }, "Allow LAN"));
 $("#toggle-ipv6").addEventListener("change", (e) => patchToggle({ ipv6: e.target.checked }, "IPv6"));

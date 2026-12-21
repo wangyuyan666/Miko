@@ -143,4 +143,40 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	if tRes2.Toggles.TUNEnabled {
 		t.Fatalf("expected TUN off, got %+v", tRes2.Toggles)
 	}
+
+	// 7. Tailscale Bypass toggle ON -> verify override & merged target -> OFF -> verify clean removal
+	tsOn, err := mgr.ApplyQuickToggles(ctx, TogglePatch{TailscaleBypass: &on})
+	if err != nil {
+		t.Fatalf("ApplyQuickToggles tailscale on: %v", err)
+	}
+	if !tsOn.Toggles.TailscaleBypass {
+		t.Fatalf("expected tailscale_bypass true, got %+v", tsOn.Toggles)
+	}
+	ovTS, _ := mgr.GetOverride()
+	for _, want := range []string{"route-exclude-address+:", "100.64.0.0/10", "fake-ip-filter+:", "+.ts.net: 100.100.100.100", "+rules:"} {
+		if !strings.Contains(string(ovTS), want) {
+			t.Fatalf("override.yaml missing %q:\n%s", want, string(ovTS))
+		}
+	}
+	rawTarget, _ = os.ReadFile(targetCfg)
+	for _, want := range []string{"route-exclude-address:", "100.64.0.0/10", "fake-ip-filter:", "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"} {
+		if !strings.Contains(string(rawTarget), want) {
+			t.Fatalf("merged target missing %q:\n%s", want, string(rawTarget))
+		}
+	}
+
+	tsOff, err := mgr.ApplyQuickToggles(ctx, TogglePatch{TailscaleBypass: &off})
+	if err != nil {
+		t.Fatalf("ApplyQuickToggles tailscale off: %v", err)
+	}
+	if tsOff.Toggles.TailscaleBypass {
+		t.Fatalf("expected tailscale_bypass false, got %+v", tsOff.Toggles)
+	}
+	ovTSOff, _ := mgr.GetOverride()
+	if strings.Contains(string(ovTSOff), "100.64.0.0/10") || strings.Contains(string(ovTSOff), "+rules") {
+		t.Fatalf("expected tailscale entries removed from override.yaml:\n%s", string(ovTSOff))
+	}
+	if !strings.Contains(string(ovTSOff), "external-controller: 127.0.0.1:9090") {
+		t.Fatalf("expected unrelated override keys preserved:\n%s", string(ovTSOff))
+	}
 }

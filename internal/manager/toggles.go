@@ -15,25 +15,49 @@ import (
 
 // QuickToggles represents the current effective state of common Mihomo/OS toggles.
 type QuickToggles struct {
-	TUNEnabled  bool            `json:"tun_enabled"`
-	TUNStack    string          `json:"tun_stack"`
-	SystemProxy sysproxy.Status `json:"system_proxy"`
-	AllowLAN    bool            `json:"allow_lan"`
-	IPv6        bool            `json:"ipv6"`
-	Mode        string          `json:"mode"`
-	MixedPort   int             `json:"mixed_port"`
+	TUNEnabled      bool            `json:"tun_enabled"`
+	TUNStack        string          `json:"tun_stack"`
+	TailscaleBypass bool            `json:"tailscale_bypass"`
+	SystemProxy     sysproxy.Status `json:"system_proxy"`
+	AllowLAN        bool            `json:"allow_lan"`
+	IPv6            bool            `json:"ipv6"`
+	Mode            string          `json:"mode"`
+	MixedPort       int             `json:"mixed_port"`
 }
 
 // TogglePatch specifies one or more quick toggles to update.
 type TogglePatch struct {
-	TUNEnabled  *bool   `json:"tun_enabled,omitempty"`
-	TUNStack    *string `json:"tun_stack,omitempty"`
-	SystemProxy *bool   `json:"system_proxy,omitempty"`
-	AllowLAN    *bool   `json:"allow_lan,omitempty"`
-	IPv6        *bool   `json:"ipv6,omitempty"`
-	Mode        *string `json:"mode,omitempty"`
-	MixedPort   *int    `json:"mixed_port,omitempty"`
+	TUNEnabled      *bool   `json:"tun_enabled,omitempty"`
+	TUNStack        *string `json:"tun_stack,omitempty"`
+	TailscaleBypass *bool   `json:"tailscale_bypass,omitempty"`
+	SystemProxy     *bool   `json:"system_proxy,omitempty"`
+	AllowLAN        *bool   `json:"allow_lan,omitempty"`
+	IPv6            *bool   `json:"ipv6,omitempty"`
+	Mode            *string `json:"mode,omitempty"`
+	MixedPort       *int    `json:"mixed_port,omitempty"`
 }
+
+var (
+	tailscaleRouteExclude = []string{
+		"100.64.0.0/10",
+		"fd7a:115c:a1e0::/48",
+	}
+	tailscaleFakeIPFilter = []string{
+		"*.ts.net",
+		"tailscale.com",
+		"*.tailscale.com",
+		"*.tailscale.io",
+	}
+	tailscaleRules = []string{
+		"IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+		"IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve",
+		"DST-PORT,41641,DIRECT",
+		"PROCESS-NAME,tailscaled,DIRECT",
+		"PROCESS-NAME,Tailscale,DIRECT",
+		"PROCESS-NAME,IPNExtension,DIRECT",
+		"PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+	}
+)
 
 // ToggleResult returns the new toggle states and any config apply result.
 type ToggleResult struct {
@@ -95,6 +119,7 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 
 	hasYAMLChange := patch.TUNEnabled != nil ||
 		patch.TUNStack != nil ||
+		patch.TailscaleBypass != nil ||
 		patch.AllowLAN != nil ||
 		patch.IPv6 != nil ||
 		patch.Mode != nil ||
@@ -151,6 +176,10 @@ func (m *Manager) ApplyQuickToggles(ctx context.Context, patch TogglePatch) (Tog
 				}
 			}
 			doc["tun"] = tunMap
+		}
+
+		if patch.TailscaleBypass != nil {
+			applyTailscaleBypass(doc, *patch.TailscaleBypass)
 		}
 
 		if patch.AllowLAN != nil {
@@ -261,6 +290,9 @@ func readTogglesFromYAML(raw []byte, dst *QuickToggles) {
 			dst.TUNStack = strings.ToLower(strings.TrimSpace(st))
 		}
 	}
+	if hasTailscaleBypass(doc) {
+		dst.TailscaleBypass = true
+	}
 	if v, ok := doc["allow-lan"].(bool); ok {
 		dst.AllowLAN = v
 	}
@@ -275,6 +307,144 @@ func readTogglesFromYAML(raw []byte, dst *QuickToggles) {
 	} else if p := parseYAMLInt(doc["port"]); p > 0 && dst.MixedPort == 7890 {
 		dst.MixedPort = p
 	}
+}
+
+func applyTailscaleBypass(doc map[string]any, enable bool) {
+	if enable {
+		tunMap, _ := doc["tun"].(map[string]any)
+		if tunMap == nil {
+			tunMap = map[string]any{}
+		}
+		tunMap["route-exclude-address+"] = addStringItems(tunMap["route-exclude-address+"], tailscaleRouteExclude)
+		doc["tun"] = tunMap
+
+		dnsMap, _ := doc["dns"].(map[string]any)
+		if dnsMap == nil {
+			dnsMap = map[string]any{}
+		}
+		dnsMap["fake-ip-filter+"] = addStringItems(dnsMap["fake-ip-filter+"], tailscaleFakeIPFilter)
+		policyMap, _ := dnsMap["nameserver-policy"].(map[string]any)
+		if policyMap == nil {
+			policyMap = map[string]any{}
+		}
+		policyMap["+.ts.net"] = "100.100.100.100"
+		dnsMap["nameserver-policy"] = policyMap
+		doc["dns"] = dnsMap
+
+		doc["+rules"] = addStringItems(doc["+rules"], tailscaleRules)
+		return
+	}
+
+	if tunMap, ok := doc["tun"].(map[string]any); ok {
+		if rem := removeStringItems(tunMap["route-exclude-address+"], tailscaleRouteExclude); len(rem) > 0 {
+			tunMap["route-exclude-address+"] = rem
+		} else {
+			delete(tunMap, "route-exclude-address+")
+		}
+		if len(tunMap) == 0 {
+			delete(doc, "tun")
+		}
+	}
+
+	if dnsMap, ok := doc["dns"].(map[string]any); ok {
+		if rem := removeStringItems(dnsMap["fake-ip-filter+"], tailscaleFakeIPFilter); len(rem) > 0 {
+			dnsMap["fake-ip-filter+"] = rem
+		} else {
+			delete(dnsMap, "fake-ip-filter+")
+		}
+		if policyMap, ok := dnsMap["nameserver-policy"].(map[string]any); ok {
+			if v, exists := policyMap["+.ts.net"].(string); exists && v == "100.100.100.100" {
+				delete(policyMap, "+.ts.net")
+			}
+			if len(policyMap) == 0 {
+				delete(dnsMap, "nameserver-policy")
+			}
+		}
+		if len(dnsMap) == 0 {
+			delete(doc, "dns")
+		}
+	}
+
+	if rem := removeStringItems(doc["+rules"], tailscaleRules); len(rem) > 0 {
+		doc["+rules"] = rem
+	} else {
+		delete(doc, "+rules")
+	}
+}
+
+func hasTailscaleBypass(doc map[string]any) bool {
+	tunMap, _ := doc["tun"].(map[string]any)
+	hasRoute := sliceContainsString(tunMap["route-exclude-address+"], "100.64.0.0/10") ||
+		sliceContainsString(tunMap["route-exclude-address"], "100.64.0.0/10")
+	hasRule := sliceContainsString(doc["+rules"], "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve") ||
+		sliceContainsString(doc["rules"], "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve")
+	return hasRoute && hasRule
+}
+
+func toStringSlice(v any) []string {
+	switch s := v.(type) {
+	case []string:
+		return append([]string(nil), s...)
+	case []any:
+		out := make([]string, 0, len(s))
+		for _, item := range s {
+			if str, ok := item.(string); ok {
+				out = append(out, str)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func sliceContainsString(v any, target string) bool {
+	for _, s := range toStringSlice(v) {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
+func addStringItems(existing any, additions []string) []string {
+	cur := toStringSlice(existing)
+	seen := make(map[string]struct{}, len(cur)+len(additions))
+	out := make([]string, 0, len(cur)+len(additions))
+	for _, s := range cur {
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	for _, s := range additions {
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
+}
+
+func removeStringItems(existing any, removals []string) []string {
+	cur := toStringSlice(existing)
+	if len(cur) == 0 {
+		return nil
+	}
+	drop := make(map[string]struct{}, len(removals))
+	for _, s := range removals {
+		drop[s] = struct{}{}
+	}
+	out := make([]string, 0, len(cur))
+	for _, s := range cur {
+		if _, ok := drop[s]; ok {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func parseYAMLInt(v any) int {
