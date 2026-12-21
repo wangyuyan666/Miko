@@ -8,7 +8,30 @@
   Lightweight configuration manager for <strong>Mihomo bare core + WebUI</strong> — single Go binary, Liquid Glass Web UI, zero runtime dependencies.
 </p>
 
-It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` (macOS), `systemd` (Linux), or Task Scheduler (Windows), while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / macOS & Windows System Proxy / live state sync), local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
+<p align="center">
+  <a href="https://github.com/wangyuyan666/Miko/releases"><img src="https://img.shields.io/github/v/release/wangyuyan666/Miko?style=flat-square&color=5ea3ff" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-34d399?style=flat-square" alt="Platform" />
+</p>
+
+It stays decoupled from the Mihomo process: Mihomo runs independently via `launchd` (macOS), `systemd` (Linux), or Task Scheduler (Windows), while **Miko** handles **one-step core & Zashboard installation, local & remote profile management, quick toggles (TUN with `mips` stack / Tailscale Bypass / macOS & Windows System Proxy / live state sync), local `+rules` with `AND`/`OR`/`NOT` builder & notes, local override merging, `mihomo -t` validation, automatic backups & rollback, and REST API hot-reload**. Runtime node switching and traffic monitoring remain in Zashboard / MetaCubeXD.
+
+## Preview
+
+<table>
+  <tr>
+    <td align="center" width="58%">
+      <img src="assets/app_webui.png" alt="Miko Liquid Glass Web UI" />
+      <br />
+      <sub><strong>Liquid Glass Web UI</strong> (<code>http://127.0.0.1:9099</code>)</sub>
+    </td>
+    <td align="center" width="42%">
+      <img src="assets/app_command.png" alt="Miko Interactive CLI Menu" />
+      <br />
+      <sub><strong>Interactive CLI Menu</strong> (<code>miko</code>)</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -133,6 +156,7 @@ Commands:
   start [--config <url|file>]         One-step setup & start (core + WebUI + config + service)
   init                                Initialize miko data directory & settings
   status                              Show miko & mihomo runtime status
+  show                                Print the active merged config.yaml running in Mihomo
   add <name> <url|file> [--use]       Add a remote or local profile
   list (ls)                           List all profiles
   use <name>                          Apply profile (merge -> validate -> backup -> reload)
