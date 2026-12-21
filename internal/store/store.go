@@ -43,9 +43,10 @@ type Profile struct {
 
 // State holds the persisted profile registry and active selection.
 type State struct {
-	ActiveProfile string    `json:"active_profile"`
-	Profiles      []Profile `json:"profiles"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ActiveProfile string            `json:"active_profile"`
+	Profiles      []Profile         `json:"profiles"`
+	RuleNotes     map[string]string `json:"rule_notes,omitempty"`
+	UpdatedAt     time.Time         `json:"updated_at"`
 }
 
 // Backup represents a saved snapshot of the applied target config.

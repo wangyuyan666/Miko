@@ -11,29 +11,39 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// LocalRulesInfo contains the current machine-local +rules list and available policy targets.
+// LocalRulesInfo contains the current machine-local +rules list, notes, and available policy targets.
 type LocalRulesInfo struct {
-	Rules    []string `json:"rules"`
-	Policies []string `json:"policies"`
+	Rules    []string          `json:"rules"`
+	Notes    map[string]string `json:"notes"`
+	Policies []string          `json:"policies"`
+}
+
+// RuleCondition represents a single sub-condition in a logical AND/OR/NOT rule.
+type RuleCondition struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
 }
 
 // AddLocalRuleInput describes a new machine-local rule to prepend to +rules in override.yaml.
 type AddLocalRuleInput struct {
-	Type      string `json:"type"`       // DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, IP-CIDR, IP-CIDR6, PROCESS-NAME, DST-PORT, RAW
-	Value     string `json:"value"`      // match value (or full rule when Type == "RAW")
-	Policy    string `json:"policy"`     // DIRECT, REJECT, SELECT, etc.
-	NoResolve bool   `json:"no_resolve"` // optional for IP-CIDR / IP-CIDR6
-	Rule      string `json:"rule"`       // optional pre-formatted rule string
+	Type       string          `json:"type"`       // DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, IP-CIDR, IP-CIDR6, PROCESS-NAME, DST-PORT, AND, OR, NOT, RAW
+	Value      string          `json:"value"`      // match value (or full rule when Type == "RAW")
+	Policy     string          `json:"policy"`     // DIRECT, REJECT, SELECT, etc.
+	NoResolve  bool            `json:"no_resolve"` // optional for IP-CIDR / IP-CIDR6
+	Conditions []RuleCondition `json:"conditions"` // sub-conditions for AND / OR / NOT
+	Rule       string          `json:"rule"`       // optional pre-formatted rule string
+	Note       string          `json:"note"`       // optional human-readable comment/remark
 }
 
-// LocalRulesResult returns updated local rules and optional apply result.
+// LocalRulesResult returns updated local rules, notes, and optional apply result.
 type LocalRulesResult struct {
-	Rules   []string     `json:"rules"`
-	Rule    string       `json:"rule,omitempty"`
-	Applied *ApplyResult `json:"applied,omitempty"`
+	Rules   []string          `json:"rules"`
+	Notes   map[string]string `json:"notes"`
+	Rule    string            `json:"rule,omitempty"`
+	Applied *ApplyResult      `json:"applied,omitempty"`
 }
 
-// GetLocalRules returns the current +rules list from override.yaml and live policy group targets.
+// GetLocalRules returns the current +rules list from override.yaml, rule notes, and live policy group targets.
 func (m *Manager) GetLocalRules(ctx context.Context) (LocalRulesInfo, error) {
 	m.mu.Lock()
 	cfg, err := m.Store.LoadSettings()
@@ -42,6 +52,11 @@ func (m *Manager) GetLocalRules(ctx context.Context) (LocalRulesInfo, error) {
 		return LocalRulesInfo{}, err
 	}
 	overrideRaw, err := m.Store.ReadOverride()
+	if err != nil {
+		m.mu.Unlock()
+		return LocalRulesInfo{}, err
+	}
+	st, err := m.Store.LoadState()
 	m.mu.Unlock()
 	if err != nil {
 		return LocalRulesInfo{}, err
@@ -56,6 +71,8 @@ func (m *Manager) GetLocalRules(ctx context.Context) (LocalRulesInfo, error) {
 			}
 		}
 	}
+
+	notes := buildRuleNotesMap(rules, st.RuleNotes)
 
 	policies := []string{"DIRECT", "REJECT"}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -75,11 +92,12 @@ func (m *Manager) GetLocalRules(ctx context.Context) (LocalRulesInfo, error) {
 
 	return LocalRulesInfo{
 		Rules:    rules,
+		Notes:    notes,
 		Policies: policies,
 	}, nil
 }
 
-// AddLocalRule builds and adds a rule to +rules in override.yaml, then applies & hot-reloads.
+// AddLocalRule builds and adds a rule to +rules in override.yaml, saves its note, then applies & hot-reloads.
 func (m *Manager) AddLocalRule(ctx context.Context, in AddLocalRuleInput) (LocalRulesResult, error) {
 	rule, err := formatLocalRule(in)
 	if err != nil {
@@ -128,14 +146,25 @@ func (m *Manager) AddLocalRule(ctx context.Context, in AddLocalRuleInput) (Local
 		return LocalRulesResult{}, err
 	}
 
+	st, _ := m.Store.LoadState()
+	note := strings.TrimSpace(in.Note)
+	if note != "" {
+		if st.RuleNotes == nil {
+			st.RuleNotes = map[string]string{}
+		}
+		st.RuleNotes[rule] = note
+		_ = m.Store.SaveState(st)
+	}
+
 	return LocalRulesResult{
 		Rules:   updatedRules,
+		Notes:   buildRuleNotesMap(updatedRules, st.RuleNotes),
 		Rule:    rule,
 		Applied: applied,
 	}, nil
 }
 
-// DeleteLocalRule removes a rule from +rules in override.yaml and applies & hot-reloads.
+// DeleteLocalRule removes a rule from +rules in override.yaml, cleans its note, and applies & hot-reloads.
 func (m *Manager) DeleteLocalRule(ctx context.Context, rule string) (LocalRulesResult, error) {
 	rule = strings.TrimSpace(rule)
 	if rule == "" {
@@ -196,11 +225,38 @@ func (m *Manager) DeleteLocalRule(ctx context.Context, rule string) (LocalRulesR
 		return LocalRulesResult{}, err
 	}
 
+	st, _ := m.Store.LoadState()
+	if st.RuleNotes != nil {
+		if _, exists := st.RuleNotes[rule]; exists {
+			delete(st.RuleNotes, rule)
+			_ = m.Store.SaveState(st)
+		}
+	}
+
 	return LocalRulesResult{
 		Rules:   next,
+		Notes:   buildRuleNotesMap(next, st.RuleNotes),
 		Rule:    rule,
 		Applied: applied,
 	}, nil
+}
+
+func buildRuleNotesMap(rules []string, stored map[string]string) map[string]string {
+	out := make(map[string]string, len(rules))
+	tsSet := make(map[string]struct{})
+	for _, r := range allTailscaleRules() {
+		tsSet[r] = struct{}{}
+	}
+	for _, r := range rules {
+		if stored != nil && strings.TrimSpace(stored[r]) != "" {
+			out[r] = stored[r]
+			continue
+		}
+		if _, isTS := tsSet[r]; isTS {
+			out[r] = "Tailscale Bypass"
+		}
+	}
+	return out
 }
 
 func (m *Manager) applyIfActiveLocked(ctx context.Context) (*ApplyResult, error) {
@@ -253,24 +309,56 @@ func formatLocalRule(in AddLocalRuleInput) (string, error) {
 	if rType == "" {
 		rType = "DOMAIN-SUFFIX"
 	}
-	if val == "" {
-		return "", fmt.Errorf("match value cannot be empty")
-	}
 	if policy == "" {
 		return "", fmt.Errorf("target policy cannot be empty")
 	}
-	if strings.Contains(val, ",") || strings.Contains(policy, ",") {
-		return "", fmt.Errorf("value and policy must not contain commas (use RAW type for complex rules)")
+	if strings.Contains(policy, ",") {
+		return "", fmt.Errorf("policy must not contain commas")
 	}
 
 	switch rType {
+	case "AND", "OR", "NOT":
+		if rType == "NOT" && len(in.Conditions) != 1 {
+			return "", fmt.Errorf("NOT rule requires exactly 1 condition")
+		}
+		if (rType == "AND" || rType == "OR") && len(in.Conditions) < 2 {
+			return "", fmt.Errorf("%s rule requires at least 2 conditions", rType)
+		}
+		parts := make([]string, 0, len(in.Conditions))
+		for i, c := range in.Conditions {
+			ct := strings.ToUpper(strings.TrimSpace(c.Type))
+			cv := strings.TrimSpace(c.Value)
+			if ct == "" || cv == "" {
+				return "", fmt.Errorf("condition #%d type and value cannot be empty", i+1)
+			}
+			if strings.Contains(cv, ",") || strings.Contains(cv, "(") || strings.Contains(cv, ")") {
+				return "", fmt.Errorf("condition #%d value contains invalid characters (use RAW type for nested expressions)", i+1)
+			}
+			parts = append(parts, fmt.Sprintf("(%s,%s)", ct, cv))
+		}
+		return fmt.Sprintf("%s,(%s),%s", rType, strings.Join(parts, ","), policy), nil
+
 	case "DOMAIN-SUFFIX", "DOMAIN", "DOMAIN-KEYWORD", "PROCESS-NAME", "DST-PORT":
+		if val == "" {
+			return "", fmt.Errorf("match value cannot be empty")
+		}
+		if strings.Contains(val, ",") {
+			return "", fmt.Errorf("value must not contain commas (use RAW type for complex rules)")
+		}
 		return fmt.Sprintf("%s,%s,%s", rType, val, policy), nil
+
 	case "IP-CIDR", "IP-CIDR6":
+		if val == "" {
+			return "", fmt.Errorf("match value cannot be empty")
+		}
+		if strings.Contains(val, ",") {
+			return "", fmt.Errorf("value must not contain commas")
+		}
 		if in.NoResolve {
 			return fmt.Sprintf("%s,%s,%s,no-resolve", rType, val, policy), nil
 		}
 		return fmt.Sprintf("%s,%s,%s", rType, val, policy), nil
+
 	default:
 		return "", fmt.Errorf("unsupported rule type %q", in.Type)
 	}

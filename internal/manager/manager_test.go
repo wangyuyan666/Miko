@@ -180,11 +180,12 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 		t.Fatalf("expected unrelated override keys preserved:\n%s", string(ovTSOff))
 	}
 
-	// 8. Local rules add -> verify in override & merged target -> delete -> verify clean removal
+	// 8. Local rules add (simple + logical AND with note) -> verify in override & merged target -> delete
 	addRes, err := mgr.AddLocalRule(ctx, AddLocalRuleInput{
 		Type:   "DOMAIN-SUFFIX",
 		Value:  "internal.corp",
 		Policy: "DIRECT",
+		Note:   "Company intranet",
 	})
 	if err != nil {
 		t.Fatalf("AddLocalRule: %v", err)
@@ -192,16 +193,38 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	if len(addRes.Rules) != 1 || addRes.Rules[0] != "DOMAIN-SUFFIX,internal.corp,DIRECT" {
 		t.Fatalf("unexpected local rules after add: %+v", addRes.Rules)
 	}
+	if addRes.Notes["DOMAIN-SUFFIX,internal.corp,DIRECT"] != "Company intranet" {
+		t.Fatalf("expected rule note persisted, got %+v", addRes.Notes)
+	}
+	andRes, err := mgr.AddLocalRule(ctx, AddLocalRuleInput{
+		Type:   "AND",
+		Policy: "REJECT",
+		Note:   "Block QUIC",
+		Conditions: []RuleCondition{
+			{Type: "NETWORK", Value: "UDP"},
+			{Type: "DST-PORT", Value: "443"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("AddLocalRule AND: %v", err)
+	}
+	wantAND := "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"
+	if andRes.Rule != wantAND {
+		t.Fatalf("expected %q, got %q", wantAND, andRes.Rule)
+	}
 	rawTarget, _ = os.ReadFile(targetCfg)
-	if !strings.Contains(string(rawTarget), "DOMAIN-SUFFIX,internal.corp,DIRECT") {
-		t.Fatalf("merged target missing local rule:\n%s", string(rawTarget))
+	if !strings.Contains(string(rawTarget), "DOMAIN-SUFFIX,internal.corp,DIRECT") || !strings.Contains(string(rawTarget), wantAND) {
+		t.Fatalf("merged target missing local rules:\n%s", string(rawTarget))
+	}
+	if _, err := mgr.DeleteLocalRule(ctx, wantAND); err != nil {
+		t.Fatalf("DeleteLocalRule AND: %v", err)
 	}
 	delRes, err := mgr.DeleteLocalRule(ctx, "DOMAIN-SUFFIX,internal.corp,DIRECT")
 	if err != nil {
 		t.Fatalf("DeleteLocalRule: %v", err)
 	}
-	if len(delRes.Rules) != 0 {
-		t.Fatalf("expected 0 local rules after delete, got %+v", delRes.Rules)
+	if len(delRes.Rules) != 0 || len(delRes.Notes) != 0 {
+		t.Fatalf("expected 0 local rules/notes after delete, got rules=%+v notes=%+v", delRes.Rules, delRes.Notes)
 	}
 }
 

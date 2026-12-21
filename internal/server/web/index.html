@@ -59,26 +59,40 @@
         </div>
 
         <form id="form-add-rule" class="rule-builder">
-          <select id="rule-type" name="type">
-            <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX</option>
-            <option value="DOMAIN">DOMAIN</option>
-            <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD</option>
-            <option value="IP-CIDR">IP-CIDR</option>
-            <option value="IP-CIDR6">IP-CIDR6</option>
-            <option value="PROCESS-NAME">PROCESS-NAME</option>
-            <option value="DST-PORT">DST-PORT</option>
-            <option value="RAW">RAW</option>
-          </select>
-          <input id="rule-value" name="value" type="text" placeholder="example.com" required />
-          <select id="rule-policy" name="policy">
-            <option value="DIRECT">DIRECT</option>
-            <option value="REJECT">REJECT</option>
-            <option value="SELECT">SELECT</option>
-          </select>
-          <label id="rule-noresolve-wrap" class="checkbox-label hidden" style="white-space:nowrap;">
-            <input id="rule-noresolve" name="no_resolve" type="checkbox" checked /> no-resolve
-          </label>
-          <button type="submit" class="btn btn-primary">+ Add Rule</button>
+          <div class="rule-builder-row">
+            <select id="rule-type" name="type">
+              <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX</option>
+              <option value="DOMAIN">DOMAIN</option>
+              <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD</option>
+              <option value="IP-CIDR">IP-CIDR</option>
+              <option value="IP-CIDR6">IP-CIDR6</option>
+              <option value="PROCESS-NAME">PROCESS-NAME</option>
+              <option value="DST-PORT">DST-PORT</option>
+              <option value="AND">AND (all match)</option>
+              <option value="OR">OR (any match)</option>
+              <option value="NOT">NOT (negate)</option>
+              <option value="RAW">RAW</option>
+            </select>
+            <input id="rule-value" name="value" type="text" placeholder="example.com" />
+            <select id="rule-policy" name="policy">
+              <option value="DIRECT">DIRECT</option>
+              <option value="REJECT">REJECT</option>
+              <option value="SELECT">SELECT</option>
+            </select>
+            <label id="rule-noresolve-wrap" class="checkbox-label hidden" style="white-space:nowrap;">
+              <input id="rule-noresolve" name="no_resolve" type="checkbox" checked /> no-resolve
+            </label>
+            <input id="rule-note" name="note" type="text" class="rule-note-input" placeholder="Note (optional)" />
+            <button type="submit" class="btn btn-primary">+ Add Rule</button>
+          </div>
+
+          <div id="logic-builder" class="logic-builder hidden">
+            <div id="logic-conditions" class="logic-conditions"></div>
+            <div class="logic-footer">
+              <button type="button" id="btn-add-condition" class="btn btn-sm btn-ghost">+ Add Condition</button>
+              <code id="logic-preview" class="logic-preview"></code>
+            </div>
+          </div>
         </form>
 
         <div id="rules-list" class="table-wrap"></div>

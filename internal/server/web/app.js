@@ -7,6 +7,7 @@ const state = {
   profiles: [],
   backups: [],
   rules: [],
+  ruleNotes: {},
   policies: ["DIRECT", "REJECT", "SELECT"],
 };
 
@@ -212,9 +213,11 @@ async function loadRules() {
   try {
     const data = await api("/api/rules");
     state.rules = data.rules || [];
+    state.ruleNotes = data.notes || {};
     state.policies = data.policies || ["DIRECT", "REJECT", "SELECT"];
     renderRulePolicies();
     renderRules();
+    updateLogicPreview();
   } catch (err) {
     toast(`Load rules failed: ${err.message}`, "err");
   }
@@ -229,6 +232,16 @@ function renderRulePolicies() {
   }
 }
 
+function extractRulePolicy(rule) {
+  const parts = rule.split(",").map((s) => s.trim());
+  if (parts.length < 3) return "—";
+  const last = parts[parts.length - 1];
+  if (last === "no-resolve" && parts.length >= 4) {
+    return parts[parts.length - 2];
+  }
+  return last;
+}
+
 function renderRules() {
   const wrap = $("#rules-list");
   if (!state.rules.length) {
@@ -237,17 +250,20 @@ function renderRules() {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th style="width:140px;">Type</th><th>Rule</th><th style="width:130px;">Policy</th><th style="width:90px;">Action</th></tr></thead>
+      <thead><tr><th style="width:155px;">Type</th><th>Rule</th><th style="width:130px;">Policy</th><th style="width:90px;">Action</th></tr></thead>
       <tbody>
         ${state.rules.map((r) => {
-          const parts = r.split(",");
-          const rType = parts[0] || "RAW";
-          const policy = parts.length >= 3 ? parts[2] : "—";
+          const rType = (r.split(",")[0] || "RAW").trim();
+          const policy = extractRulePolicy(r);
+          const note = state.ruleNotes[r] || "";
           const policyBadge = policy === "DIRECT" ? "badge-ok" : (policy === "REJECT" ? "badge-err" : "badge-info");
           return `
             <tr>
               <td><span class="badge badge-muted">${escapeHtml(rType)}</span></td>
-              <td class="rule-code">${escapeHtml(r)}</td>
+              <td>
+                <div class="rule-code">${escapeHtml(r)}</div>
+                ${note ? `<div class="rule-note"># ${escapeHtml(note)}</div>` : ""}
+              </td>
               <td><span class="badge ${policyBadge}">${escapeHtml(policy)}</span></td>
               <td><button class="btn btn-sm btn-danger" data-rule-delete="${escapeHtml(r)}">Delete</button></td>
             </tr>
@@ -535,29 +551,121 @@ const rulePlaceholders = {
   "IP-CIDR6": "fd7a:115c:a1e0::/48",
   "PROCESS-NAME": "curl",
   "DST-PORT": "41641",
+  "NETWORK": "UDP",
+  "RULE-SET": "Google",
   "RAW": "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
 };
 
+const subConditionTypes = [
+  "NETWORK",
+  "DST-PORT",
+  "DOMAIN-SUFFIX",
+  "DOMAIN",
+  "DOMAIN-KEYWORD",
+  "PROCESS-NAME",
+  "IP-CIDR",
+  "IP-CIDR6",
+  "RULE-SET",
+];
+
+function isLogicType(t) {
+  return t === "AND" || t === "OR" || t === "NOT";
+}
+
+function addLogicConditionRow(defaultType = "NETWORK", defaultVal = "") {
+  const row = document.createElement("div");
+  row.className = "logic-cond-row";
+  row.innerHTML = `
+    <select class="cond-type">
+      ${subConditionTypes.map((t) => `<option value="${t}" ${t === defaultType ? "selected" : ""}>${t}</option>`).join("")}
+    </select>
+    <input class="cond-value" type="text" placeholder="${rulePlaceholders[defaultType] || "value"}" value="${escapeHtml(defaultVal)}" />
+    <button type="button" class="btn-icon cond-remove" title="Remove">✕</button>
+  `;
+  const sel = row.querySelector(".cond-type");
+  const inp = row.querySelector(".cond-value");
+  sel.addEventListener("change", () => {
+    inp.placeholder = rulePlaceholders[sel.value] || "value";
+    updateLogicPreview();
+  });
+  inp.addEventListener("input", updateLogicPreview);
+  row.querySelector(".cond-remove").addEventListener("click", () => {
+    row.remove();
+    updateLogicPreview();
+  });
+  $("#logic-conditions").appendChild(row);
+  updateLogicPreview();
+}
+
+function collectLogicConditions() {
+  return Array.from($$("#logic-conditions .logic-cond-row")).map((row) => ({
+    type: row.querySelector(".cond-type").value,
+    value: row.querySelector(".cond-value").value.trim(),
+  }));
+}
+
+function updateLogicPreview() {
+  const t = $("#rule-type").value;
+  if (!isLogicType(t)) return;
+  const policy = $("#rule-policy").value || "DIRECT";
+  const conds = collectLogicConditions()
+    .map((c) => `(${c.type},${c.value || "..."})`)
+    .join(",");
+  $("#logic-preview").textContent = `${t},(${conds}),${policy}`;
+}
+
 function syncRuleBuilderUI() {
   const t = $("#rule-type").value;
+  const logic = isLogicType(t);
   $("#rule-value").placeholder = rulePlaceholders[t] || "value";
+  $("#rule-value").classList.toggle("hidden", logic);
   $("#rule-policy").classList.toggle("hidden", t === "RAW");
   $("#rule-noresolve-wrap").classList.toggle("hidden", t !== "IP-CIDR" && t !== "IP-CIDR6");
+  $("#logic-builder").classList.toggle("hidden", !logic);
+  $("#btn-add-condition").classList.toggle("hidden", t === "NOT");
+
+  if (logic) {
+    const existing = $$("#logic-conditions .logic-cond-row");
+    if (t === "NOT") {
+      while ($("#logic-conditions").children.length > 1) {
+        $("#logic-conditions").lastElementChild.remove();
+      }
+      if ($("#logic-conditions").children.length === 0) {
+        addLogicConditionRow("DST-PORT", "22");
+      }
+    } else if (existing.length < 2) {
+      if (existing.length === 0) {
+        addLogicConditionRow("NETWORK", "UDP");
+        addLogicConditionRow("DST-PORT", "443");
+      } else {
+        addLogicConditionRow("DST-PORT", "");
+      }
+    }
+    updateLogicPreview();
+  }
 }
 $("#rule-type").addEventListener("change", syncRuleBuilderUI);
+$("#rule-policy").addEventListener("change", updateLogicPreview);
+$("#btn-add-condition").addEventListener("click", () => addLogicConditionRow("DOMAIN-SUFFIX", ""));
 syncRuleBuilderUI();
 
 $("#form-add-rule").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const rType = $("#rule-type").value;
   const payload = {
-    type: $("#rule-type").value,
+    type: rType,
     value: $("#rule-value").value.trim(),
     policy: $("#rule-policy").value,
     no_resolve: $("#rule-noresolve").checked,
+    note: $("#rule-note").value.trim(),
   };
+  if (isLogicType(rType)) {
+    payload.conditions = collectLogicConditions();
+  }
   try {
     const res = await api("/api/rules", { method: "POST", body: JSON.stringify(payload) });
     $("#rule-value").value = "";
+    $("#rule-note").value = "";
     if (res.applied) {
       notifyApplyResult(res.applied, "Added rule");
     } else {
