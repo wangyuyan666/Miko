@@ -520,7 +520,7 @@ func Uninstall(cfg config.Settings) error {
 	}
 }
 
-// TailLogs returns the last N lines of the mihomo service log.
+// TailLogs returns the last N lines of the mihomo service log (reading at most the trailing 64 KiB).
 func TailLogs(cfg config.Settings, lines int) (string, error) {
 	if lines <= 0 {
 		lines = 40
@@ -532,15 +532,47 @@ func TailLogs(cfg config.Settings, lines int) (string, error) {
 		}
 	}
 	logPath := filepath.Join(cfg.WorkDir, "mihomo.log")
-	data, err := os.ReadFile(logPath)
+	data, truncated, err := readTailFile(logPath, 64<<10)
 	if err != nil {
 		return "", fmt.Errorf("read log %s: %w", logPath, err)
 	}
-	all := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	text := string(data)
+	if truncated {
+		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
+			text = text[idx+1:]
+		}
+	}
+	all := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if len(all) > lines {
 		all = all[len(all)-lines:]
 	}
 	return strings.Join(all, "\n") + "\n", nil
+}
+
+func readTailFile(path string, maxBytes int64) ([]byte, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	size := info.Size()
+	if size == 0 {
+		return nil, false, nil
+	}
+	truncated := false
+	if size > maxBytes {
+		if _, err := f.Seek(size-maxBytes, io.SeekStart); err != nil {
+			return nil, false, err
+		}
+		truncated = true
+	}
+	data, err := io.ReadAll(f)
+	return data, truncated, err
 }
 
 func darwinServiceRunning(daemon bool) (bool, string) {
