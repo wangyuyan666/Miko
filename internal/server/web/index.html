@@ -27,6 +27,7 @@
 
     <nav class="tabs">
       <button class="tab active" data-tab="profiles">Profiles</button>
+      <button class="tab" data-tab="rules">Rules</button>
       <button class="tab" data-tab="override">Override</button>
       <button class="tab" data-tab="backups">Backups</button>
       <button class="tab" data-tab="settings">Settings</button>
@@ -43,6 +44,41 @@
           <button id="btn-add-profile" class="btn btn-primary">+ Add Profile</button>
         </div>
         <div id="profile-list" class="card-grid"></div>
+      </section>
+
+      <!-- Local Rules Tab -->
+      <section id="tab-rules" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Local Rules</h2>
+            <p class="muted">Machine-specific rules stored in <code>override.yaml</code> (<code>+rules</code>) and prepended with highest priority — never modifies your remote config.</p>
+          </div>
+        </div>
+
+        <form id="form-add-rule" class="rule-builder">
+          <select id="rule-type" name="type">
+            <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX</option>
+            <option value="DOMAIN">DOMAIN</option>
+            <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD</option>
+            <option value="IP-CIDR">IP-CIDR</option>
+            <option value="IP-CIDR6">IP-CIDR6</option>
+            <option value="PROCESS-NAME">PROCESS-NAME</option>
+            <option value="DST-PORT">DST-PORT</option>
+            <option value="RAW">RAW</option>
+          </select>
+          <input id="rule-value" name="value" type="text" placeholder="example.com" required />
+          <select id="rule-policy" name="policy">
+            <option value="DIRECT">DIRECT</option>
+            <option value="REJECT">REJECT</option>
+            <option value="SELECT">SELECT</option>
+          </select>
+          <label id="rule-noresolve-wrap" class="checkbox-label hidden" style="white-space:nowrap;">
+            <input id="rule-noresolve" name="no_resolve" type="checkbox" checked /> no-resolve
+          </label>
+          <button type="submit" class="btn btn-primary">+ Add Rule</button>
+        </form>
+
+        <div id="rules-list" class="table-wrap"></div>
       </section>
 
       <!-- Override Tab -->

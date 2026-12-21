@@ -124,6 +124,46 @@ func (c *Client) GetConfigs(ctx context.Context, apiURL, secret string) (Runtime
 	return rc, nil
 }
 
+// GetPolicyGroups queries GET /proxies and returns available policy group names (Selector/Fallback/URLTest/LoadBalance).
+func (c *Client) GetPolicyGroups(ctx context.Context, apiURL, secret string) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(apiURL, "/")+"/proxies", nil)
+	if err != nil {
+		return nil, err
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("mihomo API returned %d", resp.StatusCode)
+	}
+	var parsed struct {
+		Proxies map[string]struct {
+			Type string `json:"type"`
+		} `json:"proxies"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, err
+	}
+	var groups []string
+	for name, info := range parsed.Proxies {
+		if name == "GLOBAL" {
+			continue
+		}
+		switch info.Type {
+		case "Selector", "URLTest", "Fallback", "LoadBalance":
+			groups = append(groups, name)
+		}
+	}
+	return groups, nil
+}
+
 // Reload instructs a running mihomo instance to hot-reload targetConfigPath via PUT /configs?force=true.
 func (c *Client) Reload(ctx context.Context, apiURL, secret, targetConfigPath string) error {
 	absPath, err := filepath.Abs(targetConfigPath)

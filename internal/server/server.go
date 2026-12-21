@@ -95,6 +95,10 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("GET /api/toggles", s.handleGetToggles)
 	s.mux.HandleFunc("PUT /api/toggles", s.handlePutToggles)
 
+	s.mux.HandleFunc("GET /api/rules", s.handleGetRules)
+	s.mux.HandleFunc("POST /api/rules", s.handleAddRule)
+	s.mux.HandleFunc("DELETE /api/rules", s.handleDeleteRule)
+
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
 
@@ -308,6 +312,45 @@ func (s *Server) handlePutToggles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.mgr.ApplyQuickToggles(r.Context(), patch)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetRules(w http.ResponseWriter, r *http.Request) {
+	info, err := s.mgr.GetLocalRules(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleAddRule(w http.ResponseWriter, r *http.Request) {
+	var in manager.AddLocalRuleInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.mgr.AddLocalRule(r.Context(), in)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Rule string `json:"rule"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.mgr.DeleteLocalRule(r.Context(), body.Rule)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

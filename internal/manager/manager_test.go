@@ -179,6 +179,30 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	if !strings.Contains(string(ovTSOff), "external-controller: 127.0.0.1:9090") {
 		t.Fatalf("expected unrelated override keys preserved:\n%s", string(ovTSOff))
 	}
+
+	// 8. Local rules add -> verify in override & merged target -> delete -> verify clean removal
+	addRes, err := mgr.AddLocalRule(ctx, AddLocalRuleInput{
+		Type:   "DOMAIN-SUFFIX",
+		Value:  "internal.corp",
+		Policy: "DIRECT",
+	})
+	if err != nil {
+		t.Fatalf("AddLocalRule: %v", err)
+	}
+	if len(addRes.Rules) != 1 || addRes.Rules[0] != "DOMAIN-SUFFIX,internal.corp,DIRECT" {
+		t.Fatalf("unexpected local rules after add: %+v", addRes.Rules)
+	}
+	rawTarget, _ = os.ReadFile(targetCfg)
+	if !strings.Contains(string(rawTarget), "DOMAIN-SUFFIX,internal.corp,DIRECT") {
+		t.Fatalf("merged target missing local rule:\n%s", string(rawTarget))
+	}
+	delRes, err := mgr.DeleteLocalRule(ctx, "DOMAIN-SUFFIX,internal.corp,DIRECT")
+	if err != nil {
+		t.Fatalf("DeleteLocalRule: %v", err)
+	}
+	if len(delRes.Rules) != 0 {
+		t.Fatalf("expected 0 local rules after delete, got %+v", delRes.Rules)
+	}
 }
 
 func TestTailscaleRulesForOS(t *testing.T) {

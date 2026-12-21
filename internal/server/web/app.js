@@ -6,6 +6,8 @@ const state = {
   activeProfile: "",
   profiles: [],
   backups: [],
+  rules: [],
+  policies: ["DIRECT", "REJECT", "SELECT"],
 };
 
 async function api(path, options = {}) {
@@ -60,7 +62,7 @@ function escapeHtml(str = "") {
 }
 
 async function refreshAll() {
-  await Promise.all([loadStatus(), loadProfiles(), loadBackups(), loadOverride(), loadToggles()]);
+  await Promise.all([loadStatus(), loadProfiles(), loadBackups(), loadOverride(), loadToggles(), loadRules()]);
 }
 
 async function loadStatus() {
@@ -206,6 +208,56 @@ async function loadToggles() {
   }
 }
 
+async function loadRules() {
+  try {
+    const data = await api("/api/rules");
+    state.rules = data.rules || [];
+    state.policies = data.policies || ["DIRECT", "REJECT", "SELECT"];
+    renderRulePolicies();
+    renderRules();
+  } catch (err) {
+    toast(`Load rules failed: ${err.message}`, "err");
+  }
+}
+
+function renderRulePolicies() {
+  const sel = $("#rule-policy");
+  const prev = sel.value;
+  sel.innerHTML = state.policies.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+  if (prev && state.policies.includes(prev)) {
+    sel.value = prev;
+  }
+}
+
+function renderRules() {
+  const wrap = $("#rules-list");
+  if (!state.rules.length) {
+    wrap.innerHTML = `<div class="empty-state" style="border:none;">No local rules yet. Add a machine-specific rule above — it will be prepended on top of your profile rules automatically.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th style="width:140px;">Type</th><th>Rule</th><th style="width:130px;">Policy</th><th style="width:90px;">Action</th></tr></thead>
+      <tbody>
+        ${state.rules.map((r) => {
+          const parts = r.split(",");
+          const rType = parts[0] || "RAW";
+          const policy = parts.length >= 3 ? parts[2] : "—";
+          const policyBadge = policy === "DIRECT" ? "badge-ok" : (policy === "REJECT" ? "badge-err" : "badge-info");
+          return `
+            <tr>
+              <td><span class="badge badge-muted">${escapeHtml(rType)}</span></td>
+              <td class="rule-code">${escapeHtml(r)}</td>
+              <td><span class="badge ${policyBadge}">${escapeHtml(policy)}</span></td>
+              <td><button class="btn btn-sm btn-danger" data-rule-delete="${escapeHtml(r)}">Delete</button></td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
 async function patchToggle(patch, label) {
   try {
     const res = await api("/api/toggles", { method: "PUT", body: JSON.stringify(patch) });
@@ -214,7 +266,7 @@ async function patchToggle(patch, label) {
     } else {
       toast(`${label} updated`);
     }
-    await Promise.all([loadToggles(), loadOverride(), loadStatus()]);
+    await Promise.all([loadToggles(), loadOverride(), loadStatus(), loadRules()]);
   } catch (err) {
     toast(`${label} failed: ${err.message}`, "err");
     loadToggles();
@@ -452,6 +504,69 @@ async function saveOverride(apply) {
 }
 $("#btn-save-override").addEventListener("click", () => saveOverride(false));
 $("#btn-save-apply-override").addEventListener("click", () => saveOverride(true));
+
+// Local Rules handlers
+const rulePlaceholders = {
+  "DOMAIN-SUFFIX": "example.com",
+  "DOMAIN": "sub.example.com",
+  "DOMAIN-KEYWORD": "openai",
+  "IP-CIDR": "192.168.1.0/24",
+  "IP-CIDR6": "fd7a:115c:a1e0::/48",
+  "PROCESS-NAME": "curl",
+  "DST-PORT": "41641",
+  "RAW": "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+};
+
+function syncRuleBuilderUI() {
+  const t = $("#rule-type").value;
+  $("#rule-value").placeholder = rulePlaceholders[t] || "value";
+  $("#rule-policy").classList.toggle("hidden", t === "RAW");
+  $("#rule-noresolve-wrap").classList.toggle("hidden", t !== "IP-CIDR" && t !== "IP-CIDR6");
+}
+$("#rule-type").addEventListener("change", syncRuleBuilderUI);
+syncRuleBuilderUI();
+
+$("#form-add-rule").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const payload = {
+    type: $("#rule-type").value,
+    value: $("#rule-value").value.trim(),
+    policy: $("#rule-policy").value,
+    no_resolve: $("#rule-noresolve").checked,
+  };
+  try {
+    const res = await api("/api/rules", { method: "POST", body: JSON.stringify(payload) });
+    $("#rule-value").value = "";
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Added rule");
+    } else {
+      toast(`Added rule: ${res.rule}`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Add rule failed: ${err.message}`, "err");
+  }
+});
+
+$("#rules-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-rule-delete]");
+  if (!btn) return;
+  const rule = btn.dataset.ruleDelete;
+  btn.disabled = true;
+  try {
+    const res = await api("/api/rules", { method: "DELETE", body: JSON.stringify({ rule }) });
+    if (res.applied) {
+      notifyApplyResult(res.applied, "Removed rule");
+    } else {
+      toast(`Removed rule`);
+    }
+    refreshAll();
+  } catch (err) {
+    toast(`Delete rule failed: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // Quick toggles handlers
 $("#toggle-tun").addEventListener("change", (e) => patchToggle({ tun_enabled: e.target.checked }, "TUN mode"));
