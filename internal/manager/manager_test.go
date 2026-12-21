@@ -180,3 +180,24 @@ func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 		t.Fatalf("expected unrelated override keys preserved:\n%s", string(ovTSOff))
 	}
 }
+
+func TestTailscaleRulesForOS(t *testing.T) {
+	macRules := strings.Join(tailscaleRulesForOS("darwin"), "\n")
+	if !strings.Contains(macRules, "PROCESS-NAME,IPNExtension,DIRECT") || strings.Contains(macRules, ".exe") {
+		t.Fatalf("unexpected darwin rules:\n%s", macRules)
+	}
+
+	winRules := strings.Join(tailscaleRulesForOS("windows"), "\n")
+	if !strings.Contains(winRules, "PROCESS-NAME,tailscaled.exe,DIRECT") ||
+		!strings.Contains(winRules, "PROCESS-NAME,tailscale-ipn.exe,DIRECT") ||
+		strings.Contains(winRules, "IPNExtension") {
+		t.Fatalf("unexpected windows rules:\n%s", winRules)
+	}
+
+	linuxRules := strings.Join(tailscaleRulesForOS("linux"), "\n")
+	if !strings.Contains(linuxRules, "PROCESS-NAME,tailscaled,DIRECT") ||
+		strings.Contains(linuxRules, ".exe") ||
+		strings.Contains(linuxRules, "IPNExtension") {
+		t.Fatalf("unexpected linux rules:\n%s", linuxRules)
+	}
+}

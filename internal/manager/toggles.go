@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -48,16 +49,48 @@ var (
 		"*.tailscale.com",
 		"*.tailscale.io",
 	}
-	tailscaleRules = []string{
+	tailscaleCommonRules = []string{
 		"IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
 		"IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve",
 		"DST-PORT,41641,DIRECT",
+	}
+	tailscaleAllProcessRules = []string{
 		"PROCESS-NAME,tailscaled,DIRECT",
 		"PROCESS-NAME,Tailscale,DIRECT",
 		"PROCESS-NAME,IPNExtension,DIRECT",
+		"PROCESS-NAME,tailscaled.exe,DIRECT",
 		"PROCESS-NAME,tailscale-ipn.exe,DIRECT",
 	}
 )
+
+func tailscaleRulesForOS(goos string) []string {
+	rules := append([]string(nil), tailscaleCommonRules...)
+	switch goos {
+	case "darwin":
+		rules = append(rules,
+			"PROCESS-NAME,tailscaled,DIRECT",
+			"PROCESS-NAME,Tailscale,DIRECT",
+			"PROCESS-NAME,IPNExtension,DIRECT",
+		)
+	case "windows":
+		rules = append(rules,
+			"PROCESS-NAME,tailscaled.exe,DIRECT",
+			"PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+		)
+	default:
+		rules = append(rules,
+			"PROCESS-NAME,tailscaled,DIRECT",
+		)
+	}
+	return rules
+}
+
+func allTailscaleRules() []string {
+	all := make([]string, 0, len(tailscaleCommonRules)+len(tailscaleAllProcessRules))
+	all = append(all, tailscaleCommonRules...)
+	all = append(all, tailscaleAllProcessRules...)
+	return all
+}
 
 // ToggleResult returns the new toggle states and any config apply result.
 type ToggleResult struct {
@@ -331,7 +364,7 @@ func applyTailscaleBypass(doc map[string]any, enable bool) {
 		dnsMap["nameserver-policy"] = policyMap
 		doc["dns"] = dnsMap
 
-		doc["+rules"] = addStringItems(doc["+rules"], tailscaleRules)
+		doc["+rules"] = addStringItems(doc["+rules"], tailscaleRulesForOS(runtime.GOOS))
 		return
 	}
 
@@ -365,7 +398,7 @@ func applyTailscaleBypass(doc map[string]any, enable bool) {
 		}
 	}
 
-	if rem := removeStringItems(doc["+rules"], tailscaleRules); len(rem) > 0 {
+	if rem := removeStringItems(doc["+rules"], allTailscaleRules()); len(rem) > 0 {
 		doc["+rules"] = rem
 	} else {
 		delete(doc, "+rules")
