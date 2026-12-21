@@ -41,7 +41,10 @@
             <h2>Configuration Profiles</h2>
             <p class="muted" id="target-path-hint">Target: —</p>
           </div>
-          <button id="btn-add-profile" class="btn btn-primary">+ Add Profile</button>
+          <div class="row-gap">
+            <button id="btn-view-active-config" class="btn btn-ghost">View Running Config</button>
+            <button id="btn-add-profile" class="btn btn-primary">+ Add Profile</button>
+          </div>
         </div>
         <div id="profile-list" class="card-grid"></div>
       </section>
@@ -318,6 +321,7 @@
       </div>
       <textarea id="preview-content" class="code-editor" readonly></textarea>
       <div class="modal-footer">
+        <button type="button" id="btn-copy-preview" class="btn btn-ghost">Copy</button>
         <button type="button" class="btn btn-ghost" data-close="modal-preview">Close</button>
       </div>
     </div>

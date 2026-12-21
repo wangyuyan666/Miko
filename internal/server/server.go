@@ -74,6 +74,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 
 func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("GET /api/active-config", s.handleGetActiveConfig)
 
 	s.mux.HandleFunc("GET /api/profiles", s.handleListProfiles)
 	s.mux.HandleFunc("POST /api/profiles", s.handleAddProfile)
@@ -121,6 +122,18 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	info.MikoVersion = s.version
 	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleGetActiveConfig(w http.ResponseWriter, r *http.Request) {
+	path, raw, err := s.mgr.GetTargetConfig()
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":    path,
+		"content": string(raw),
+	})
 }
 
 func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {

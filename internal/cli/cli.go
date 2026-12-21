@@ -82,6 +82,8 @@ func Run(args []string) error {
 		return cmdStart(ctx, mgr, subArgs)
 	case "status":
 		return cmdStatus(ctx, mgr)
+	case "show":
+		return cmdShow(mgr)
 	case "add":
 		return cmdAdd(ctx, mgr, subArgs)
 	case "list", "ls":
@@ -318,6 +320,15 @@ func cmdStatus(ctx context.Context, mgr *manager.Manager) error {
 	fmt.Printf("Mihomo Service: %s\n", svcDesc)
 	fmt.Printf("Mihomo API:     %s\n", mihomoState)
 	fmt.Printf("Mihomo WebUI:   %s\n", st.WebUIURL)
+	return nil
+}
+
+func cmdShow(mgr *manager.Manager) error {
+	_, raw, err := mgr.GetTargetConfig()
+	if err != nil {
+		return err
+	}
+	fmt.Print(string(raw))
 	return nil
 }
 
@@ -1106,6 +1117,7 @@ Commands:
   start [--config <url|file>]         One-step setup & start (core + WebUI + config + service)
   init                                Initialize miko data directory & settings
   status                              Show miko & mihomo runtime status
+  show                                Print the active merged config.yaml running in Mihomo
   add <name> <url|file> [--use]       Add a remote or local profile
   list (ls)                           List all profiles
   use <name>                          Apply profile (merge -> validate -> backup -> reload)

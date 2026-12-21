@@ -343,6 +343,27 @@ $("#btn-add-profile").addEventListener("click", () => {
   openModal("modal-add");
 });
 
+// View active running config.yaml
+$("#btn-view-active-config").addEventListener("click", async () => {
+  try {
+    const data = await api("/api/active-config");
+    $("#preview-title").textContent = `Running Config: ${data.path}`;
+    $("#preview-content").value = data.content || "";
+    openModal("modal-preview");
+  } catch (err) {
+    toast(`Load running config failed: ${err.message}`, "err");
+  }
+});
+
+$("#btn-copy-preview").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("#preview-content").value);
+    toast("Copied to clipboard");
+  } catch (err) {
+    toast(`Copy failed: ${err.message}`, "err");
+  }
+});
+
 function syncAddTypeUI() {
   const isRemote = $("#add-type").value === "remote";
   $("#add-remote-opts").classList.toggle("hidden", !isRemote);

@@ -582,6 +582,21 @@ func (m *Manager) GetOverride() ([]byte, error) {
 	return m.Store.ReadOverride()
 }
 
+// GetTargetConfig returns the path and raw YAML content of the actual merged config.yaml running in Mihomo.
+func (m *Manager) GetTargetConfig() (string, []byte, error) {
+	m.mu.Lock()
+	cfg, err := m.Store.LoadSettings()
+	m.mu.Unlock()
+	if err != nil {
+		return "", nil, err
+	}
+	raw, err := os.ReadFile(cfg.TargetConfig)
+	if err != nil {
+		return cfg.TargetConfig, nil, fmt.Errorf("read active config %s: %w", cfg.TargetConfig, err)
+	}
+	return cfg.TargetConfig, raw, nil
+}
+
 // SaveOverride writes override.yaml and optionally re-applies the active profile.
 func (m *Manager) SaveOverride(ctx context.Context, content []byte, applyNow bool) (*ApplyResult, error) {
 	m.mu.Lock()
