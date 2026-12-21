@@ -969,6 +969,7 @@ func cmdServe(mgr *manager.Manager, args []string) error {
 	cfgSrc := fs.String("config", "", "optional remote URL or local YAML file to apply before starting")
 	profName := fs.String("name", "default", "profile name used with --config")
 	daemon := fs.Bool("daemon", false, "install and run Web UI as a background auto-start service")
+	restartDaemon := fs.Bool("restart", false, "restart the background Web UI service")
 	stopDaemon := fs.Bool("stop", false, "stop and remove the background Web UI service")
 	if _, err := parseFlagsMixed(fs, args); err != nil {
 		return err
@@ -979,6 +980,15 @@ func cmdServe(mgr *manager.Manager, args []string) error {
 			return err
 		}
 		fmt.Println("Stopped & removed Miko Web UI background service.")
+		return nil
+	}
+
+	if *restartDaemon {
+		st, err := service.RestartWebUIService(mgr.Store.Root, *addr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Restarted Miko Web UI background service (%s): http://%s\n", st.Mode, *addr)
 		return nil
 	}
 
@@ -1113,7 +1123,7 @@ Commands:
   service <install|uninstall|start|stop|restart|status|logs>
                                       Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
-  serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
+  serve [--addr 127.0.0.1:9099] [--daemon | --restart | --stop] [--config <url|file>]
                                       Start embedded Web UI (foreground or background service)
   scripts                             Export Tinycast / Raycast shortcut scripts to ~/.miko/scripts
   update                              Update miko to the latest GitHub release

@@ -160,6 +160,36 @@ func InstallWebUIService(dataDir, listenAddr string) (Status, error) {
 	}
 }
 
+// RestartWebUIService restarts the already-installed background Web UI service.
+func RestartWebUIService(dataDir, listenAddr string) (Status, error) {
+	st := GetWebUIStatus(dataDir)
+	if !st.Installed {
+		return Status{}, fmt.Errorf("background Web UI service is not installed (run `miko serve --daemon` first)")
+	}
+	switch st.Mode {
+	case "LaunchAgent":
+		domain := fmt.Sprintf("gui/%d", os.Getuid())
+		if err := runCmd(false, "launchctl", "kickstart", "-k", domain+"/"+darwinWebUILabel); err != nil {
+			return InstallWebUIService(dataDir, listenAddr)
+		}
+		return GetWebUIStatus(dataDir), nil
+	case "systemd":
+		needSudo := os.Geteuid() != 0
+		if err := runCmd(needSudo, "systemctl", "restart", linuxWebUIName); err != nil {
+			return Status{}, err
+		}
+		return GetWebUIStatus(dataDir), nil
+	case "TaskScheduler":
+		_ = runCmd(false, "schtasks", "/End", "/TN", windowsWebUITask)
+		if err := runCmd(false, "schtasks", "/Run", "/TN", windowsWebUITask); err != nil {
+			return Status{}, err
+		}
+		return GetWebUIStatus(dataDir), nil
+	default:
+		return Status{}, fmt.Errorf("unsupported Web UI service mode %q", st.Mode)
+	}
+}
+
 // UninstallWebUIService stops and removes the background Web UI service.
 func UninstallWebUIService(dataDir string) error {
 	st := GetWebUIStatus(dataDir)

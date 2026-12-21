@@ -52,6 +52,7 @@ miko start --config https://example.com/config.yaml
 
 # Launch Miko's embedded Web management UI (http://127.0.0.1:9099)
 miko serve --daemon               # Run in background & auto-start on login
+miko serve --restart              # Restart background Web UI service
 miko serve --stop                 # Stop & remove background Web UI service
 miko serve                        # Or run in foreground
 ```
@@ -96,9 +97,9 @@ miko status                       # Show miko & Mihomo status
 
 ## Local Override (`override.yaml`) & Quick Toggles
 
-Remote configs usually only define proxies and rules. **Miko** automatically fills missing `external-controller` and `external-ui` defaults on apply (without overwriting values you set), and lets you toggle **TUN (`mips` / `mixed` / `system` / `gvisor`), macOS System Proxy, Allow LAN, IPv6, Proxy Mode, and Mixed Port** directly from the CLI or the Liquid Glass Web UI (`http://127.0.0.1:9099` → **Override** tab), synced in real time with Mihomo's live state.
+Remote configs usually only define proxies and rules. **Miko** automatically fills missing `external-controller` and `external-ui` defaults on apply (without overwriting values you set), and lets you toggle **TUN (`mips` / `mixed` / `system` / `gvisor`), Tailscale Bypass, macOS/Windows System Proxy, Allow LAN, IPv6, Proxy Mode, and Mixed Port** directly from the CLI or the Liquid Glass Web UI (`http://127.0.0.1:9099` → **Override** tab), synced in real time with Mihomo's live state.
 
-For custom YAML overrides, edit `~/.miko/override.yaml` or manage it via CLI:
+For custom YAML overrides, edit `~/.miko/override.yaml` or manage it via CLI. Maps are deep-merged recursively, and slice keys support `+key` (prepend) and `key+` (append) with automatic deduplication — e.g. `+rules`, `tun.route-exclude-address+`, and `dns.fake-ip-filter+` — so you can add custom entries without replacing the base profile's lists:
 
 ```bash
 miko override show
@@ -149,7 +150,7 @@ Commands:
   service <install|uninstall|start|stop|restart|status|logs>
                                       Manage Mihomo system service (launchd / systemd)
   reload                              Trigger mihomo API hot-reload
-  serve [--addr 127.0.0.1:9099] [--daemon | --stop] [--config <url|file>]
+  serve [--addr 127.0.0.1:9099] [--daemon | --restart | --stop] [--config <url|file>]
                                       Start embedded Web UI (foreground or background service)
   scripts                             Export Tinycast / Raycast shortcut scripts to ~/.miko/scripts
   update                              Update miko to the latest GitHub release

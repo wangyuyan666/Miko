@@ -705,12 +705,13 @@ func menuServe(mgr *manager.Manager, r *bufio.Reader) error {
 	printSubHeader("Miko Web UI", statusMeta)
 	printMenuItem("1", "Enable background service", "auto-start on login ("+url+")")
 	printMenuItem("2", "Open in browser", "open "+url)
-	printMenuItem("3", "Stop background service", "disable auto-start Web UI")
-	printMenuItem("4", "Run in foreground", "Ctrl+C to stop")
+	printMenuItem("3", "Restart background service", "restart background Web UI")
+	printMenuItem("4", "Stop background service", "disable auto-start Web UI")
+	printMenuItem("5", "Run in foreground", "Ctrl+C to stop")
 	printMenuItem("0", "Back", "")
 	printDivider(58)
 
-	choice, ok := promptLine(r, cCyanB("› ")+"Select [0-4]: ")
+	choice, ok := promptLine(r, cCyanB("› ")+"Select [0-5]: ")
 	if !ok || choice == "" || choice == "0" {
 		return nil
 	}
@@ -727,8 +728,10 @@ func menuServe(mgr *manager.Manager, r *bufio.Reader) error {
 		}
 		return service.OpenInBrowser(url)
 	case "3":
-		return cmdServe(mgr, []string{"--stop"})
+		return cmdServe(mgr, []string{"--restart", "--addr", cfg.ListenAddr})
 	case "4":
+		return cmdServe(mgr, []string{"--stop"})
+	case "5":
 		addr, ok := promptDefault(r, "Web UI listen address (Ctrl+C to stop and return)", cfg.ListenAddr)
 		if !ok {
 			return nil
