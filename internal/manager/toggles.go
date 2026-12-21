@@ -44,6 +44,14 @@ var (
 		"fd7a:115c:a1e0::/48",
 	}
 	tailscaleFakeIPFilter = []string{
+		"+.ts.net",
+		"+.tailscale.com",
+		"+.tailscale.io",
+	}
+	tailscaleAllFakeIPFilter = []string{
+		"+.ts.net",
+		"+.tailscale.com",
+		"+.tailscale.io",
 		"*.ts.net",
 		"tailscale.com",
 		"*.tailscale.com",
@@ -380,7 +388,7 @@ func applyTailscaleBypass(doc map[string]any, enable bool) {
 	}
 
 	if dnsMap, ok := doc["dns"].(map[string]any); ok {
-		if rem := removeStringItems(dnsMap["fake-ip-filter+"], tailscaleFakeIPFilter); len(rem) > 0 {
+		if rem := removeStringItems(dnsMap["fake-ip-filter+"], tailscaleAllFakeIPFilter); len(rem) > 0 {
 			dnsMap["fake-ip-filter+"] = rem
 		} else {
 			delete(dnsMap, "fake-ip-filter+")

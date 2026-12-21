@@ -526,18 +526,19 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 		printSubHeader("Quick Toggles & Overrides", "")
 		printMenuItem("1", "TUN mode", badgeOnOff(t.TUNEnabled))
 		printMenuItem("2", "TUN stack", cCyan(t.TUNStack))
-		printMenuItem("3", "System proxy", spLabel)
-		printMenuItem("4", "Allow LAN", badgeOnOff(t.AllowLAN))
-		printMenuItem("5", "IPv6", badgeOnOff(t.IPv6))
-		printMenuItem("6", "Proxy mode", cCyan(t.Mode))
-		printMenuItem("7", "Mixed port", cCyan(strconv.Itoa(t.MixedPort)))
-		printMenuItem("8", "Show override.yaml", "print raw YAML")
-		printMenuItem("9", "Import override.yaml", "load from file")
-		printMenuItem("10", "Clear override.yaml", "reset to empty")
+		printMenuItem("3", "Tailscale bypass", badgeOnOff(t.TailscaleBypass))
+		printMenuItem("4", "System proxy", spLabel)
+		printMenuItem("5", "Allow LAN", badgeOnOff(t.AllowLAN))
+		printMenuItem("6", "IPv6", badgeOnOff(t.IPv6))
+		printMenuItem("7", "Proxy mode", cCyan(t.Mode))
+		printMenuItem("8", "Mixed port", cCyan(strconv.Itoa(t.MixedPort)))
+		printMenuItem("9", "Show override.yaml", "print raw YAML")
+		printMenuItem("10", "Import override.yaml", "load from file")
+		printMenuItem("11", "Clear override.yaml", "reset to empty")
 		printMenuItem("0", "Back", "")
 		printDivider(58)
 
-		sub, ok := promptLine(r, cCyanB("› ")+"Select [0-10]: ")
+		sub, ok := promptLine(r, cCyanB("› ")+"Select [0-11]: ")
 		if !ok || sub == "" || sub == "0" {
 			return nil
 		}
@@ -568,13 +569,23 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 				}
 			}
 		case "3":
+			next := !t.TailscaleBypass
+			res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{TailscaleBypass: &next})
+			actionErr = err
+			if err == nil {
+				fmt.Printf("Tailscale bypass -> %s\n", onOff(res.Toggles.TailscaleBypass))
+				if res.Applied != nil {
+					printApplyResult(*res.Applied)
+				}
+			}
+		case "4":
 			next := !t.SystemProxy.Enabled
 			res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{SystemProxy: &next})
 			actionErr = err
 			if err == nil {
 				fmt.Printf("System proxy -> %s\n", onOff(res.Toggles.SystemProxy.Enabled))
 			}
-		case "4":
+		case "5":
 			next := !t.AllowLAN
 			res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{AllowLAN: &next})
 			actionErr = err
@@ -584,7 +595,7 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 					printApplyResult(*res.Applied)
 				}
 			}
-		case "5":
+		case "6":
 			next := !t.IPv6
 			res, err := mgr.ApplyQuickToggles(ctx, manager.TogglePatch{IPv6: &next})
 			actionErr = err
@@ -594,7 +605,7 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 					printApplyResult(*res.Applied)
 				}
 			}
-		case "6":
+		case "7":
 			mode, ok := promptDefault(r, "Proxy mode [rule/global/direct]", t.Mode)
 			if !ok {
 				continue
@@ -607,7 +618,7 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 					printApplyResult(*res.Applied)
 				}
 			}
-		case "7":
+		case "8":
 			portStr, ok := promptDefault(r, "Mixed port [1-65535]", strconv.Itoa(t.MixedPort))
 			if !ok {
 				continue
@@ -625,15 +636,15 @@ func menuOverride(ctx context.Context, mgr *manager.Manager, r *bufio.Reader) er
 					printApplyResult(*res.Applied)
 				}
 			}
-		case "8":
-			actionErr = cmdOverride(ctx, mgr, []string{"show"})
 		case "9":
+			actionErr = cmdOverride(ctx, mgr, []string{"show"})
+		case "10":
 			path, ok := promptLine(r, "Path to override YAML file: ")
 			if !ok || path == "" {
 				continue
 			}
 			actionErr = cmdOverride(ctx, mgr, []string{"set", path})
-		case "10":
+		case "11":
 			actionErr = cmdOverride(ctx, mgr, []string{"clear"})
 		default:
 			fmt.Printf("Invalid option: %q\n", sub)

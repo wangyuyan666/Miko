@@ -152,6 +152,7 @@ func InstallWebUIService(dataDir, listenAddr string) (Status, error) {
 		if err := runCmd(false, "schtasks", "/Create", "/F", "/TN", windowsWebUITask, "/SC", "ONLOGON", "/TR", tr); err != nil {
 			return Status{}, fmt.Errorf("register Web UI scheduled task: %w", err)
 		}
+		stopWindowsWebUIProcess()
 		_ = runCmd(false, "schtasks", "/Run", "/TN", windowsWebUITask)
 		return GetWebUIStatus(dataDir), nil
 
@@ -181,6 +182,7 @@ func RestartWebUIService(dataDir, listenAddr string) (Status, error) {
 		return GetWebUIStatus(dataDir), nil
 	case "TaskScheduler":
 		_ = runCmd(false, "schtasks", "/End", "/TN", windowsWebUITask)
+		stopWindowsWebUIProcess()
 		if err := runCmd(false, "schtasks", "/Run", "/TN", windowsWebUITask); err != nil {
 			return Status{}, err
 		}
@@ -210,6 +212,7 @@ func UninstallWebUIService(dataDir string) error {
 		return runCmd(needSudo, "systemctl", "daemon-reload")
 	case "TaskScheduler":
 		_ = runCmd(false, "schtasks", "/End", "/TN", windowsWebUITask)
+		stopWindowsWebUIProcess()
 		_ = runCmd(false, "schtasks", "/Delete", "/F", "/TN", windowsWebUITask)
 		_ = os.Remove(st.UnitPath)
 		return nil
@@ -238,6 +241,15 @@ func windowsTaskRunning(taskName string) bool {
 		return false
 	}
 	return strings.Contains(strings.ToLower(string(out)), "running")
+}
+
+// stopWindowsWebUIProcess terminates background `miko.exe ... serve` processes without killing the current CLI process.
+func stopWindowsWebUIProcess() {
+	psCmd := fmt.Sprintf(
+		`Get-CimInstance Win32_Process -Filter "Name='miko.exe'" | Where-Object { $_.ProcessId -ne %d -and $_.CommandLine -match '\bserve\b' -and $_.CommandLine -notmatch '--(restart|stop|daemon)' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+		os.Getpid(),
+	)
+	_ = exec.Command("powershell", "-NoProfile", "-Command", psCmd).Run()
 }
 
 func renderDarwinWebUIPlist(mikoBin, dataDir, listenAddr, logPath string) string {
