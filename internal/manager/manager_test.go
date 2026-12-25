@@ -6,9 +6,145 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
+
+func TestUpdateProfileSubscriptions(t *testing.T) {
+	const listPath = "/providers/proxies"
+	tests := []struct {
+		name        string
+		profile     string
+		providers   string
+		updatePaths []string
+		offline     bool
+		wantUpdated int
+		wantFailed  []string
+		wantError   string
+	}{
+		{
+			name:        "refresh HTTP providers only",
+			profile:     "active",
+			providers:   `{"providers":{"North/Asia":{"vehicleType":"HTTP"},"file":{"vehicleType":"File"},"compatible":{"vehicleType":"Compatible"},"inline":{"vehicleType":"Inline"}}}`,
+			updatePaths: []string{"/providers/proxies/North%2FAsia"},
+			wantUpdated: 1,
+		},
+		{
+			name:        "report partial failure",
+			profile:     "active",
+			providers:   `{"providers":{"working":{"vehicleType":"HTTP"},"unavailable":{"vehicleType":"HTTP"}}}`,
+			updatePaths: []string{"/providers/proxies/working", "/providers/proxies/unavailable"},
+			wantUpdated: 1,
+			wantFailed:  []string{"unavailable"},
+		},
+		{
+			name:      "no subscriptions",
+			profile:   "active",
+			providers: `{"providers":{}}`,
+		},
+		{
+			name:      "Mihomo offline",
+			profile:   "active",
+			offline:   true,
+			wantError: "list Mihomo proxy providers",
+		},
+		{
+			name:      "inactive profile",
+			profile:   "inactive",
+			wantError: `activate profile "inactive"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var requests []string
+			fakeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != "Bearer test-secret" {
+					t.Errorf("Authorization = %q", got)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				mu.Lock()
+				requests = append(requests, r.Method+" "+r.RequestURI)
+				mu.Unlock()
+				switch {
+				case r.Method == http.MethodGet && r.RequestURI == listPath:
+					_, _ = w.Write([]byte(tt.providers))
+				case r.Method == http.MethodPut && slices.Contains(tt.updatePaths, r.RequestURI):
+					if r.URL.Path == "/providers/proxies/unavailable" {
+						w.WriteHeader(http.StatusServiceUnavailable)
+					} else {
+						w.WriteHeader(http.StatusNoContent)
+					}
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(fakeSrv.Close)
+			if tt.offline {
+				fakeSrv.Close()
+			}
+
+			mgr, err := New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := mgr.GetSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.WorkDir = t.TempDir()
+			cfg.TargetConfig = filepath.Join(cfg.WorkDir, "config.yaml")
+			cfg.APIURL = fakeSrv.URL
+			cfg.Secret = "test-secret"
+			cfg.ValidateOnApply = false
+			cfg.ReloadOnApply = false
+			mgr.SkipSystemHooks = true
+			if _, err := mgr.SaveSettings(cfg); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			for _, name := range []string{"active", "inactive"} {
+				if _, _, err := mgr.AddProfile(ctx, AddProfileInput{
+					Name: name, Content: "mode: rule\n", Activate: name == "active",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			result, err := mgr.UpdateProfileSubscriptions(ctx, tt.profile)
+			if tt.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+					t.Fatalf("UpdateProfileSubscriptions error = %v, want %q", err, tt.wantError)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if result.Updated != tt.wantUpdated || !slices.Equal(result.Failed, tt.wantFailed) {
+				t.Errorf("UpdateProfileSubscriptions = %+v, want %d updated and %v failed", result, tt.wantUpdated, tt.wantFailed)
+			}
+
+			var wantRequests []string
+			if tt.wantError == "" {
+				wantRequests = append(wantRequests, "GET "+listPath)
+			}
+			for _, path := range tt.updatePaths {
+				wantRequests = append(wantRequests, "PUT "+path)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			slices.Sort(requests)
+			slices.Sort(wantRequests)
+			if !slices.Equal(requests, wantRequests) {
+				t.Errorf("requests = %v, want %v", requests, wantRequests)
+			}
+		})
+	}
+}
 
 func TestManagerLifecycle_LocalRemoteOverrideRollback(t *testing.T) {
 	ctx := context.Background()

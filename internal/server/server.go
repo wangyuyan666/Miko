@@ -84,6 +84,7 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("DELETE /api/profiles/{name}", s.handleDeleteProfile)
 	s.mux.HandleFunc("POST /api/profiles/{name}/use", s.handleUseProfile)
 	s.mux.HandleFunc("POST /api/profiles/{name}/update", s.handleUpdateProfile)
+	s.mux.HandleFunc("POST /api/profiles/{name}/subscriptions/update", s.handleUpdateProfileSubscriptions)
 
 	s.mux.HandleFunc("GET /api/backups", s.handleListBackups)
 	s.mux.HandleFunc("GET /api/backups/{id}", s.handleGetBackup)
@@ -220,6 +221,15 @@ func (s *Server) handleUseProfile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	res, err := s.mgr.UpdateProfile(r.Context(), name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleUpdateProfileSubscriptions(w http.ResponseWriter, r *http.Request) {
+	res, err := s.mgr.UpdateProfileSubscriptions(r.Context(), r.PathValue("name"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

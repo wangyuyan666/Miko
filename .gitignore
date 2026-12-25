@@ -1,3 +1,4 @@
 /miko
 .DS_Store
 *.log
+/.codegraph/

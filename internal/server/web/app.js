@@ -131,6 +131,7 @@ function renderProfiles() {
         <div class="card-actions">
           <button class="btn btn-sm ${isActive ? "btn-ghost" : "btn-primary"}" data-action="use" data-name="${escapeHtml(p.name)}">${isActive ? "Re-Apply" : "Use"}</button>
           ${p.source ? `<button class="btn btn-sm btn-ghost" data-action="update" data-name="${escapeHtml(p.name)}">Update</button>` : ""}
+          <button class="btn btn-sm btn-ghost" data-action="update-subscriptions" data-name="${escapeHtml(p.name)}"${isActive ? "" : ' disabled title="Activate this profile to update its subscriptions"'}>Refresh Nodes</button>
           <button class="btn btn-sm btn-ghost" data-action="edit" data-name="${escapeHtml(p.name)}">Edit / Replace</button>
           <button class="btn btn-sm btn-danger" data-action="delete" data-name="${escapeHtml(p.name)}">Delete</button>
         </div>
@@ -433,6 +434,16 @@ $("#profile-list").addEventListener("click", async (e) => {
         toast(`Profile ${name} ${res.changed ? "updated" : "already up to date"}`);
       }
       refreshAll();
+    } else if (action === "update-subscriptions") {
+      const res = await api(`/api/profiles/${encodeURIComponent(name)}/subscriptions/update`, { method: "POST" });
+      const updated = `Updated ${res.updated} subscription(s)`;
+      if (res.failed?.length) {
+        toast(`${updated}. Failed: ${res.failed.join(", ")}`, res.updated ? "warn" : "err");
+      } else if (res.updated) {
+        toast(updated);
+      } else {
+        toast("No HTTP subscriptions to update", "warn");
+      }
     } else if (action === "edit") {
       const data = await api(`/api/profiles/${encodeURIComponent(name)}`);
       const form = $("#form-edit");
@@ -453,7 +464,8 @@ $("#profile-list").addEventListener("click", async (e) => {
       refreshAll();
     }
   } catch (err) {
-    toast(`${action} failed: ${err.message}`, "err");
+    const label = action === "update-subscriptions" ? "Update subscriptions" : action;
+    toast(`${label} failed: ${err.message}`, "err");
   } finally {
     btn.disabled = false;
   }

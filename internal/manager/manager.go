@@ -98,6 +98,12 @@ type UpdateResult struct {
 	Error   string        `json:"error,omitempty"`
 }
 
+// SubscriptionUpdateResult reports the outcome of refreshing HTTP proxy providers.
+type SubscriptionUpdateResult struct {
+	Updated int      `json:"updated"`
+	Failed  []string `json:"failed,omitempty"`
+}
+
 // Status returns overall miko + mihomo status.
 func (m *Manager) Status(ctx context.Context) (StatusInfo, error) {
 	m.mu.Lock()
@@ -306,6 +312,38 @@ func (m *Manager) UpdateProfile(ctx context.Context, name string) (UpdateResult,
 		return UpdateResult{}, fmt.Errorf("no profile specified and no active profile set")
 	}
 	return m.updateOneLocked(ctx, cfg, &st, name)
+}
+
+// UpdateProfileSubscriptions refreshes HTTP proxy providers for the active profile.
+func (m *Manager) UpdateProfileSubscriptions(ctx context.Context, name string) (SubscriptionUpdateResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	st, err := m.Store.LoadState()
+	if err != nil {
+		return SubscriptionUpdateResult{}, err
+	}
+	if name == "" || name != st.ActiveProfile {
+		return SubscriptionUpdateResult{}, fmt.Errorf("activate profile %q before updating its subscriptions", name)
+	}
+	cfg, err := m.Store.LoadSettings()
+	if err != nil {
+		return SubscriptionUpdateResult{}, err
+	}
+	providers, err := m.Mihomo.GetHTTPProxyProviders(ctx, cfg.APIURL, cfg.Secret)
+	if err != nil {
+		return SubscriptionUpdateResult{}, err
+	}
+
+	var result SubscriptionUpdateResult
+	for _, provider := range providers {
+		if err := m.Mihomo.UpdateProxyProvider(ctx, cfg.APIURL, cfg.Secret, provider); err != nil {
+			result.Failed = append(result.Failed, provider)
+		} else {
+			result.Updated++
+		}
+	}
+	return result, nil
 }
 
 // UpdateAllRemote refreshes every remote profile.

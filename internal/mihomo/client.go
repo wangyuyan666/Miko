@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -162,6 +163,62 @@ func (c *Client) GetPolicyGroups(ctx context.Context, apiURL, secret string) ([]
 		}
 	}
 	return groups, nil
+}
+
+// GetHTTPProxyProviders returns the names of the running HTTP proxy providers.
+func (c *Client) GetHTTPProxyProviders(ctx context.Context, apiURL, secret string) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(apiURL, "/")+"/providers/proxies", nil)
+	if err != nil {
+		return nil, err
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("list Mihomo proxy providers: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("list Mihomo proxy providers: HTTP %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Providers map[string]struct {
+			VehicleType string `json:"vehicleType"`
+		} `json:"providers"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, fmt.Errorf("decode Mihomo proxy providers: %w", err)
+	}
+	var names []string
+	for name, info := range parsed.Providers {
+		if info.VehicleType == "HTTP" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// UpdateProxyProvider asks Mihomo to refresh a named provider.
+func (c *Client) UpdateProxyProvider(ctx context.Context, apiURL, secret, name string) error {
+	endpoint := strings.TrimRight(apiURL, "/") + "/providers/proxies/" + url.PathEscape(name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("update Mihomo proxy provider %q: HTTP %d", name, resp.StatusCode)
+	}
+	return nil
 }
 
 // Reload instructs a running mihomo instance to hot-reload targetConfigPath via PUT /configs?force=true.
